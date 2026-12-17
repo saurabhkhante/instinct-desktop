@@ -239,6 +239,7 @@ type historyEvent struct {
 			DurationMs int64  `json:"durationMs"`
 			Waveform   string `json:"waveform"`
 			Thumbhash  string `json:"thumbhash"`
+			FailCode   string `json:"uploadFailureCode"`
 		} `json:"attachments"`
 	} `json:"message"`
 	Error *struct {
@@ -264,16 +265,24 @@ type historyEvent struct {
 	} `json:"interactionResponse"`
 	// Something Instinct drafted for us (an email, a message).
 	DraftField *struct {
-		Label     string `json:"label"`
-		Content   string `json:"content"`
-		UserValue string `json:"userValue"` // our own edit of the draft, if any
+		Label     string         `json:"label"`
+		Content   string         `json:"content"`
+		UserValue string         `json:"userValue"` // our own edit of the draft, if any
+		Reactions *cardReactions `json:"reactions"`
 	} `json:"draftField"`
 	// A card asking us to connect a service (calendar, mail and so on).
 	ConnectorCard *struct {
-		Kind      string `json:"kind"`
-		Connector string `json:"connector"`
-		Title     string `json:"title"`
+		Kind      string         `json:"kind"`
+		Connector string         `json:"connector"`
+		Title     string         `json:"title"`
+		Reactions *cardReactions `json:"reactions"`
 	} `json:"connectorCard"`
+}
+
+// cardReactions are the emoji on a draft or a connector card.
+type cardReactions struct {
+	User     string `json:"user"`
+	Instinct string `json:"instinct"`
 }
 
 // stringList reads a JSON value that may be a list of strings, a list of
@@ -367,6 +376,7 @@ type UIFile struct {
 	Height     int    `json:"height,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
 	Waveform   string `json:"waveform,omitempty"`   // voice note: its loudness over time, as sent
+	Failed     bool   `json:"failed,omitempty"`     // Instinct could not take this upload
 	Thumbhash  string `json:"thumbhash,omitempty"`  // a tiny blurred stand-in for a picture, base64
 	Reaction   string `json:"reaction,omitempty"`   // Instinct's emoji on this one attachment
 	MyReaction string `json:"myReaction,omitempty"` // ours
@@ -394,16 +404,30 @@ const historyEventFields = `
 		threadId threadTitle threadReplyCount replyTo { preview fromAgent eventId attachmentIndex } location { lat lng }
 		attachmentReactions { attachmentIndex user instinct }
 		origin { agentDisplayName }
-		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs waveform thumbhash }
+		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs waveform thumbhash uploadFailureCode }
 	}
 	error { message }
 	toolInvocation { toolName }
 	interaction { title body question options actionSummary }
 	interactionResponse { approved selected text summary dismissed }
-	draftField { label content userValue }
-	connectorCard { kind connector title }`
+	draftField { label content userValue reactions { user instinct } }
+	connectorCard { kind connector title reactions { user instinct } }`
 
 func toUIMessage(e historyEvent) (UIMessage, bool) {
+	m, ok := toUIMessageBase(e)
+	if !ok {
+		return m, false
+	}
+	if d := e.DraftField; d != nil && d.Reactions != nil {
+		m.Reaction, m.MyReaction = d.Reactions.Instinct, d.Reactions.User
+	}
+	if c := e.ConnectorCard; c != nil && c.Reactions != nil {
+		m.Reaction, m.MyReaction = c.Reactions.Instinct, c.Reactions.User
+	}
+	return m, true
+}
+
+func toUIMessageBase(e historyEvent) (UIMessage, bool) {
 	m := UIMessage{ID: e.ID, At: e.CreatedAt * 1000}
 	switch {
 	case e.Message != nil:
@@ -420,7 +444,7 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 			}
 			m.Files = append(m.Files, UIFile{
 				Kind: kind, Name: name, Mime: a.MimeType, Size: a.ByteSize, URL: a.SignedURL, Preview: preview,
-				Width: a.Width, Height: a.Height, DurationMs: a.DurationMs, Waveform: a.Waveform, Thumbhash: a.Thumbhash,
+				Width: a.Width, Height: a.Height, DurationMs: a.DurationMs, Waveform: a.Waveform, Thumbhash: a.Thumbhash, Failed: a.FailCode != "",
 			})
 		}
 		if r := e.Message.Reactions; r != nil {

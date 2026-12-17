@@ -200,7 +200,13 @@ function filesBlock(files) {
   box.className = 'files';
   for (const f of files) {
     const src = f.preview || f.url;
-    if (f.kind === 'image' && src) {
+    if (f.failed) {
+      // Instinct could not take this one: say so instead of a broken picture.
+      const chip = fileChip({ ...f, url: '' });
+      chip.classList.add('failed');
+      chip.querySelector('.filechip-size').textContent = 'Could not upload';
+      box.appendChild(chip);
+    } else if (f.kind === 'image' && src) {
       const a = document.createElement('a');
       a.className = 'shot';
       if (f.url && !f.url.startsWith('blob:')) a.href = f.url;

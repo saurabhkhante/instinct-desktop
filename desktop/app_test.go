@@ -846,3 +846,16 @@ func TestFailedTurnReasons(t *testing.T) {
 		}
 	}
 }
+
+func TestCardReactionsAndFailedUpload(t *testing.T) {
+	var e historyEvent
+	_ = json.Unmarshal([]byte(`{"id":"d1","draftField":{"label":"Email","content":"Hi","reactions":{"user":"👍","instinct":null}}}`), &e)
+	if m, ok := toUIMessage(e); !ok || m.MyReaction != "👍" {
+		t.Errorf("draft reaction: %+v", m)
+	}
+	e = historyEvent{}
+	_ = json.Unmarshal([]byte(`{"id":"m9","message":{"role":"user","content":"x","attachments":[{"kind":"image","filename":"a.png","uploadFailureCode":"too_large"}]}}`), &e)
+	if m, ok := toUIMessage(e); !ok || len(m.Files) != 1 || !m.Files[0].Failed {
+		t.Errorf("failed upload: %+v", m.Files)
+	}
+}

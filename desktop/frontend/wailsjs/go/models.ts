@@ -57,6 +57,7 @@ export namespace main {
 	    height?: number;
 	    durationMs?: number;
 	    waveform?: string;
+	    failed?: boolean;
 	    thumbhash?: string;
 	    reaction?: string;
 	    myReaction?: string;
@@ -77,6 +78,7 @@ export namespace main {
 	        this.height = source["height"];
 	        this.durationMs = source["durationMs"];
 	        this.waveform = source["waveform"];
+	        this.failed = source["failed"];
 	        this.thumbhash = source["thumbhash"];
 	        this.reaction = source["reaction"];
 	        this.myReaction = source["myReaction"];
