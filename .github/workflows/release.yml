@@ -23,6 +23,7 @@ jobs:
           - os: ubuntu-24.04
             target: linux
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -59,6 +60,10 @@ jobs:
       - name: Build Windows
         if: matrix.target == 'windows'
         run: |
+          # GitHub's Windows images no longer ship NSIS (needed for the installer).
+          command -v makensis >/dev/null || choco install nsis -y --no-progress
+          export PATH="/c/Program Files (x86)/NSIS:$PATH"
+          makensis -VERSION
           "$(go env GOPATH)/bin/wails" build -clean -platform windows/amd64 -nsis -trimpath -ldflags "-s -w -X main.Version=$VERSION"
           mkdir -p ../dist
           cp build/bin/*installer.exe "../dist/Instinct-Desktop-$VERSION-windows-installer.exe"
