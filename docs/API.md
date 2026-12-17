@@ -152,6 +152,16 @@ to send one add `attachmentIndex` to `reaction`. `replyTo` also has `eventId` an
 answer one attachment send `replyToAttachmentIndex` with `replyToEventId`. A voice attachment has
 `waveform` (a string) and `durationMs`.
 
+The send input has exactly these fields: `source`, `message`, `clientMessageId`, `uploadIds`,
+`replyToEventId`, `replyToAttachmentIndex`, `reaction`, `location`, `draftEdits`
+(`[{ eventId, label, originalContent, userValue }]`). There is no thread field and no prompt-answer
+field, and no other mutation for either. A reply to a message that is in a thread joins that thread
+(checked live). The app answers a prompt by replying to it with the chosen option's text.
+
+Voice notes: `createAppChatUpload` takes `durationMs` only together with `waveform`, only for audio, and
+`waveform` must be base64 of 1 to 64 bytes. It comes back unchanged on the attachment. A picture
+attachment has `thumbhash` (base64 ThumbHash). `posterUploadUrl` came back empty for a plain mp4.
+
 Location: send `location: { lat, lng }` with an empty `message`. It comes back as a message with `location`.
 
 Typing a link: `appChatLinkPreview(url) { url title description imageUrl }`.

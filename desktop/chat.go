@@ -727,6 +727,9 @@ func (c *conn) streamOnce(onOpen func()) error {
 				c.requestSync()
 			case actActivity:
 				c.ui.activity(activityOf(ev))
+			case actFailed:
+				c.ui.activity(Activity{Kind: "run", Active: false})
+				c.requestSync()
 			}
 		}
 	}

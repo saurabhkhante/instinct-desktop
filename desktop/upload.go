@@ -30,16 +30,19 @@ type OutgoingFile struct {
 	DurationMs int64 `json:"durationMs,omitempty"`
 	// Poster is a still frame (base64 JPEG) to show before a video plays.
 	Poster string `json:"poster,omitempty"`
+	// Waveform is a voice note's loudness over time: base64 of 1 to 64 bytes.
+	Waveform string `json:"waveform,omitempty"`
 }
 
 // uploadOpts are the optional extras of an upload.
 type uploadOpts struct {
+	Waveform   string // voice note: base64 of 1 to 64 loudness bytes
 	DurationMs int64
 	Poster     []byte
 }
 
 func (f OutgoingFile) opts() uploadOpts {
-	o := uploadOpts{DurationMs: f.DurationMs}
+	o := uploadOpts{DurationMs: f.DurationMs, Waveform: f.Waveform}
 	if f.Poster != "" {
 		if p, err := base64.StdEncoding.DecodeString(f.Poster); err == nil && len(p) > 0 && len(p) <= 2<<20 {
 			o.Poster = p
@@ -146,8 +149,11 @@ func (c *apiClient) uploadWith(ctx context.Context, name, mimeType string, data 
 		} `json:"createAppChatUpload"`
 	}
 	in := map[string]any{"mimeType": mimeType, "byteSize": len(data), "sha256": base64.StdEncoding.EncodeToString(sum[:]), "filename": name}
-	if o.DurationMs > 0 {
+	// Instinct takes a length only for a voice note, and only with its waveform.
+	if w, err := base64.StdEncoding.DecodeString(o.Waveform); err == nil && len(w) >= 1 && len(w) <= 64 &&
+		o.DurationMs > 0 && strings.HasPrefix(mimeType, "audio/") {
 		in["durationMs"] = o.DurationMs
+		in["waveform"] = o.Waveform
 	}
 	if err := c.gql(ctx, q, map[string]any{"input": in}, &d); err != nil {
 		return "", err

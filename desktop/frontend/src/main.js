@@ -208,6 +208,9 @@ function filesBlock(files) {
       img.alt = f.name || 'Image';
       img.loading = 'lazy';
       if (f.width && f.height) { img.width = f.width; img.height = f.height; }
+      // A blurred stand-in fills the frame until the picture arrives.
+      const blur = f.thumbhash ? thumbHashURL(f.thumbhash) : '';
+      if (blur) { a.style.backgroundImage = `url(${blur})`; a.style.backgroundSize = 'cover'; }
       // Signed links expire; fall back to a plain chip rather than a broken picture.
       img.onerror = () => a.replaceWith(fileChip(f));
       img.src = src;
@@ -230,6 +233,49 @@ function filesBlock(files) {
     fileReaction(item, f);
   }
   return box;
+}
+
+// ThumbHash (Evan Wallace, public domain): about 20 bytes become a small blurred picture.
+function thumbHashURL(b64) {
+  try {
+    const h = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    if (h.length < 5) return '';
+    const h24 = h[0] | (h[1] << 8) | (h[2] << 16), h16 = h[3] | (h[4] << 8);
+    const lDc = (h24 & 63) / 63, pDc = ((h24 >> 6) & 63) / 31.5 - 1, qDc = ((h24 >> 12) & 63) / 31.5 - 1;
+    const lScale = ((h24 >> 18) & 31) / 31, hasAlpha = h24 >> 23;
+    const pScale = ((h16 >> 3) & 63) / 63, qScale = ((h16 >> 9) & 63) / 63, isLandscape = h16 >> 15;
+    const lx = Math.max(3, isLandscape ? (hasAlpha ? 5 : 7) : h16 & 7), ly = Math.max(3, isLandscape ? h16 & 7 : hasAlpha ? 5 : 7);
+    const aDc = hasAlpha ? (h[5] & 15) / 15 : 1, aScale = (h[5] >> 4) / 15;
+    const acStart = hasAlpha ? 6 : 5;
+    let acIndex = 0;
+    const channel = (nx, ny, scale) => {
+      const ac = [];
+      for (let cy = 0; cy < ny; cy++) for (let cx = cy ? 0 : 1; cx * ny < nx * (ny - cy); cx++) {
+        ac.push((((h[acStart + (acIndex >> 1)] >> ((acIndex++ & 1) << 2)) & 15) / 7.5 - 1) * scale);
+      }
+      return ac;
+    };
+    const lAc = channel(lx, ly, lScale), pAc = channel(3, 3, pScale * 1.25), qAc = channel(3, 3, qScale * 1.25);
+    const aAc = hasAlpha ? channel(5, 5, aScale) : null;
+    const ratio = lx / ly, w = Math.round(ratio > 1 ? 32 : 32 * ratio), hh = Math.round(ratio > 1 ? 32 / ratio : 32);
+    const c = document.createElement('canvas');
+    c.width = w; c.height = hh;
+    const ctx = c.getContext('2d'), img = ctx.createImageData(w, hh), cxStop = Math.max(lx, hasAlpha ? 5 : 3), cyStop = Math.max(ly, hasAlpha ? 5 : 3);
+    const fx = [], fy = [];
+    for (let y = 0, i = 0; y < hh; y++) for (let x = 0; x < w; x++, i += 4) {
+      let l = lDc, p = pDc, q = qDc, a = aDc;
+      for (let cx = 0; cx < cxStop; cx++) fx[cx] = Math.cos((Math.PI / w) * (x + 0.5) * cx);
+      for (let cy = 0; cy < cyStop; cy++) fy[cy] = Math.cos((Math.PI / hh) * (y + 0.5) * cy);
+      for (let cy = 0, j = 0; cy < ly; cy++) for (let cx = cy ? 0 : 1, fy2 = fy[cy] * 2; cx * ly < lx * (ly - cy); cx++, j++) l += lAc[j] * fx[cx] * fy2;
+      for (let cy = 0, j = 0; cy < 3; cy++) for (let cx = cy ? 0 : 1, fy2 = fy[cy] * 2; cx < 3 - cy; cx++, j++) { const f = fx[cx] * fy2; p += pAc[j] * f; q += qAc[j] * f; }
+      if (hasAlpha) for (let cy = 0, j = 0; cy < 5; cy++) for (let cx = cy ? 0 : 1, fy2 = fy[cy] * 2; cx < 5 - cy; cx++, j++) a += aAc[j] * fx[cx] * fy2;
+      const b = l - (2 / 3) * p, r = (3 * l - b + q) / 2, g = r - q;
+      img.data[i] = Math.max(0, 255 * Math.min(1, r)); img.data[i + 1] = Math.max(0, 255 * Math.min(1, g));
+      img.data[i + 2] = Math.max(0, 255 * Math.min(1, b)); img.data[i + 3] = Math.max(0, 255 * Math.min(1, a));
+    }
+    ctx.putImageData(img, 0, 0);
+    return c.toDataURL();
+  } catch { return ''; }
 }
 
 function fileReaction(item, f) {
@@ -535,6 +581,7 @@ function buildBubble(m) {
               return;
             }
             ui.input.value = o;
+            if (m.id) setReply({ id: m.id, preview: (m.content || 'Prompt').replace(/\s+/g, ' ').slice(0, 120) });
             send();
             row.querySelectorAll('button').forEach((x) => { x.disabled = true; });
             b.classList.add('solid');
@@ -887,7 +934,7 @@ async function deliver(text, clientId, bubble, files = [], replyTo = '') {
   refreshTyping();
   try {
     if (files.length) time.textContent = files.length === 1 ? 'Uploading…' : `Uploading ${files.length} files…`;
-    const queued = await SendReply(text, clientId, replyTo, files.map(({ name, mime, data, durationMs, poster }) => ({ name, mime, data, durationMs: durationMs || 0, poster: poster || '' })));
+    const queued = await SendReply(text, clientId, replyTo, files.map(({ name, mime, data, durationMs, poster, waveform }) => ({ name, mime, data, durationMs: durationMs || 0, poster: poster || '', waveform: waveform || '' })));
     bubble.classList.remove('pending');
     bubble.dataset.at = String(Date.now());
     time.textContent = timeLabel(Date.now());
@@ -1114,6 +1161,15 @@ async function openTopic(t) {
     }
     if (!wrap.childElementCount) { wrap.className = 'topics-empty'; wrap.textContent = 'Nothing in this topic.'; }
     ui.topicsBody.appendChild(wrap);
+    // Answering any message of a topic keeps the answer in that topic.
+    const lastMsg = (msgs || []).filter((m) => m.id).pop();
+    if (lastMsg) {
+      const b = document.createElement('button');
+      b.className = 'ask-option topic-reply';
+      b.textContent = 'Reply in this topic';
+      b.onclick = () => { closeTopics(); setReply({ id: lastMsg.id, preview: t.title || 'Topic' }); };
+      ui.topicsBody.appendChild(b);
+    }
   } catch (e) {
     if (seq !== topicSeq) return;
     const n = document.createElement('div');
@@ -1242,12 +1298,28 @@ async function startRecording() {
     const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
     const file = new File(chunks, `Voice note.${ext}`, { type: mime });
     file.durationMs = Date.now() - started;
-    addFiles([file]);
+    voiceWave(file).then((w) => { file.waveform = w; addFiles([file]); });
   };
   const tick = setInterval(() => { ui.recTime.textContent = clock((Date.now() - started) / 1000); }, 250);
   ui.recTime.textContent = '0:00';
   ui.recBar.hidden = false;
   mr.start();
+}
+// A voice note's loudness as 48 bytes, base64: what Instinct stores with it.
+async function voiceWave(file) {
+  try {
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const audio = await ac.decodeAudioData(await file.arrayBuffer());
+    ac.close();
+    const d = audio.getChannelData(0), n = 48, peaks = [];
+    for (let i = 0; i < n; i++) {
+      let max = 0;
+      for (let j = Math.floor((i * d.length) / n), end = Math.floor(((i + 1) * d.length) / n); j < end; j += 8) max = Math.max(max, Math.abs(d[j]));
+      peaks.push(max);
+    }
+    const top = Math.max(...peaks) || 1;
+    return btoa(String.fromCharCode(...peaks.map((p) => Math.max(1, Math.round((p / top) * 255)))));
+  } catch { return ''; }
 }
 function stopRecording(keep) {
   if (!rec) return;
@@ -1295,7 +1367,7 @@ async function addFiles(list) {
       const mime = file.type || 'application/octet-stream';
       const pasted = !file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
       const name = pasted && mime.startsWith('image/') ? `Pasted image.${mime.split('/')[1].replace('jpeg', 'jpg')}` : file.name;
-      const entry = { name, mime, size: file.size, data, url: URL.createObjectURL(file), durationMs: file.durationMs || 0 };
+      const entry = { name, mime, size: file.size, data, url: URL.createObjectURL(file), durationMs: file.durationMs || 0, waveform: file.waveform || '' };
       if (mime.startsWith('video/')) Object.assign(entry, await videoStill(entry.url));
       state.files.push(entry);
     } catch {

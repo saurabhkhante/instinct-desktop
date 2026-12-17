@@ -798,13 +798,22 @@ func TestAudit2Extras(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A voice note carries its length; a video carries a still frame.
-	if _, err := api.uploadWith(c.ctx, "note.m4a", "audio/mp4", []byte("audio"), uploadOpts{DurationMs: 4200, Poster: []byte("jpegbytes")}); err != nil {
+	if _, err := api.uploadWith(c.ctx, "note.m4a", "audio/mp4", []byte("audio"), uploadOpts{DurationMs: 4200, Waveform: "AAEC", Poster: []byte("jpegbytes")}); err != nil {
 		t.Fatal(err)
 	}
 	f.mu.Lock()
 	last := f.reserved[len(f.reserved)-1]
-	if last["durationMs"] != float64(4200) {
+	if last["durationMs"] != float64(4200) || last["waveform"] != "AAEC" {
 		t.Errorf("duration not sent: %v", last)
+	}
+	f.mu.Unlock()
+	// A video has no waveform, so its length is not sent.
+	if _, err := api.uploadWith(c.ctx, "c.mp4", "video/mp4", []byte("video"), uploadOpts{DurationMs: 2000}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	if v := f.reserved[len(f.reserved)-1]; v["durationMs"] != nil {
+		t.Errorf("video length sent: %v", v)
 	}
 	f.mu.Unlock()
 	if p, err := c.linkPreview("https://x.test/a"); err != nil || p == nil || p.Title != "A page" || p.Image == "" {
@@ -824,5 +833,16 @@ func TestAudit2Extras(t *testing.T) {
 	}
 	if m.MyReaction != "👍" || m.ReplyToID != "m3" || m.ReplyTo != "Attachment" {
 		t.Errorf("fallbacks: my=%q replyTo=%q id=%q", m.MyReaction, m.ReplyTo, m.ReplyToID)
+	}
+}
+
+func TestFailedTurnReasons(t *testing.T) {
+	for _, r := range []string{"chat_send_refused", "chat_send_exhausted", "desktop_chat_failed", "desktop_chat_no_response"} {
+		for _, ch := range []string{"app", "internal", ""} {
+			_, act := classify(`{"type":"chat.changed","chatId":"c1","reason":"`+r+`","channel":"`+ch+`"}`, "c1")
+			if act != actFailed {
+				t.Errorf("%s on %q: got %v", r, ch, act)
+			}
+		}
 	}
 }

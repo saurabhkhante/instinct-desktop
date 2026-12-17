@@ -57,6 +57,7 @@ export namespace main {
 	    height?: number;
 	    durationMs?: number;
 	    waveform?: string;
+	    thumbhash?: string;
 	    reaction?: string;
 	    myReaction?: string;
 	
@@ -76,6 +77,7 @@ export namespace main {
 	        this.height = source["height"];
 	        this.durationMs = source["durationMs"];
 	        this.waveform = source["waveform"];
+	        this.thumbhash = source["thumbhash"];
 	        this.reaction = source["reaction"];
 	        this.myReaction = source["myReaction"];
 	    }
@@ -222,6 +224,7 @@ export namespace main {
 	    data: string;
 	    durationMs?: number;
 	    poster?: string;
+	    waveform?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new OutgoingFile(source);
@@ -234,6 +237,7 @@ export namespace main {
 	        this.data = source["data"];
 	        this.durationMs = source["durationMs"];
 	        this.poster = source["poster"];
+	        this.waveform = source["waveform"];
 	    }
 	}
 	

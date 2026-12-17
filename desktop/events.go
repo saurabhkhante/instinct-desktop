@@ -59,6 +59,7 @@ const (
 	actIgnore   streamAction = iota
 	actSync                  // new conversation events: fetch them
 	actActivity              // typing / turn running changed
+	actFailed                // a turn ended badly: sync and clear the status line
 )
 
 func classify(payload, chatID string) (streamEvent, streamAction) {
@@ -71,6 +72,12 @@ func classify(payload, chatID string) (streamEvent, streamAction) {
 	}
 	switch ev.Type {
 	case "chat.changed":
+		// A send that Instinct gave up on, or a desktop task that failed or
+		// went unanswered: stop saying it is working and fetch what it left.
+		switch ev.Reason {
+		case "chat_send_refused", "chat_send_exhausted", "desktop_chat_failed", "desktop_chat_no_response":
+			return ev, actFailed
+		}
 		if ev.Reason == "chat_event_created" && ev.Channel == "app" {
 			return ev, actSync
 		}
@@ -231,6 +238,7 @@ type historyEvent struct {
 			ScreenURL  string `json:"screenUrl"`
 			DurationMs int64  `json:"durationMs"`
 			Waveform   string `json:"waveform"`
+			Thumbhash  string `json:"thumbhash"`
 		} `json:"attachments"`
 	} `json:"message"`
 	Error *struct {
@@ -359,6 +367,7 @@ type UIFile struct {
 	Height     int    `json:"height,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
 	Waveform   string `json:"waveform,omitempty"`   // voice note: its loudness over time, as sent
+	Thumbhash  string `json:"thumbhash,omitempty"`  // a tiny blurred stand-in for a picture, base64
 	Reaction   string `json:"reaction,omitempty"`   // Instinct's emoji on this one attachment
 	MyReaction string `json:"myReaction,omitempty"` // ours
 }
@@ -385,7 +394,7 @@ const historyEventFields = `
 		threadId threadTitle threadReplyCount replyTo { preview fromAgent eventId attachmentIndex } location { lat lng }
 		attachmentReactions { attachmentIndex user instinct }
 		origin { agentDisplayName }
-		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs waveform }
+		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs waveform thumbhash }
 	}
 	error { message }
 	toolInvocation { toolName }
@@ -411,7 +420,7 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 			}
 			m.Files = append(m.Files, UIFile{
 				Kind: kind, Name: name, Mime: a.MimeType, Size: a.ByteSize, URL: a.SignedURL, Preview: preview,
-				Width: a.Width, Height: a.Height, DurationMs: a.DurationMs, Waveform: a.Waveform,
+				Width: a.Width, Height: a.Height, DurationMs: a.DurationMs, Waveform: a.Waveform, Thumbhash: a.Thumbhash,
 			})
 		}
 		if r := e.Message.Reactions; r != nil {

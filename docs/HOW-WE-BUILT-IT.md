@@ -128,14 +128,13 @@ The live feed only says "something changed". The app never trusts it for content
 
 ## What is not built yet
 
-- Answering an approval prompt the way the phone does. Clicking an option sends its
-  text as an ordinary message, which Instinct understands; the phone's own answer
-  format is not known.
-- Posting inside a thread. Instinct decides which thread a message belongs to.
-- A recorded voice note is sent with its length but without a waveform, because the
-  format the phone uses for it is not known. Received waveforms are drawn if they are
-  a list of numbers or base64 bytes; otherwise the bars are even.
-- Recording a voice note and sharing your location were checked in the app window as
-  available, but the microphone and location prompts have not been clicked through.
+- A still frame for a video you send. The app makes one and uploads it when Instinct
+  offers a place for it, but Instinct offered none for the clip we tried.
+- Recording a voice note and sharing your location from the + menu: the app window
+  reports both as available, and both sends work when called directly, but the
+  microphone and location prompts have not been clicked through by a person.
+- What a failed send looks like. The app stops the status line and refetches on
+  `chat_send_refused`, `chat_send_exhausted`, `desktop_chat_failed` and
+  `desktop_chat_no_response`, but none of these has been seen live.
 - The Windows tray, shortcut and popup compile and pass a launch check, but have not
   been tried by a person on a real Windows machine.
