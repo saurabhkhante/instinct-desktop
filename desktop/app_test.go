@@ -73,6 +73,14 @@ func TestClassify(t *testing.T) {
 			t.Errorf("parseTime(%s) = %d, want %d", raw, got, want)
 		}
 	}
+	ev, _ = classify(`{"type":"chat.run","state":"working","expiresInMs":15000,"icon":"search","turn":1}`, "c1")
+	if a := activityOf(ev); a.Kind != "run" || !a.Active || a.Doing != "search" {
+		t.Errorf("working run: %+v", a)
+	}
+	ev, _ = classify(`{"type":"chat.run","state":"stopped"}`, "c1")
+	if a := activityOf(ev); a.Active {
+		t.Errorf("stopped run still active: %+v", a)
+	}
 	ev, _ = classify(`{"type":"chat.typing","state":"started"}`, "c1")
 	if a := activityOf(ev); a.TTLMs != 30000 {
 		t.Errorf("default ttl %+v", a)

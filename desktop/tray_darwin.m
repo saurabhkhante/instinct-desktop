@@ -47,6 +47,10 @@ static NSMenuItem *instinctMenuItem(NSString *title, NSInteger tag, NSString *ke
 	return it;
 }
 
+// 1 once the shortcut is ours, 0 if another app holds it, -1 before we know.
+static int instinctHotKeyState = -1;
+int instinctHotKeyOK(void) { return instinctHotKeyState; }
+
 // Menu-bar icon plus a system-wide ⌃⌥I hotkey. Runs on the main thread.
 void instinctSetupTray(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
@@ -94,7 +98,9 @@ void instinctSetupTray(void) {
 		InstallApplicationEventHandler(&instinctHotKeyHandler, 1, &spec, NULL, NULL);
 		EventHotKeyID hkid = { 'INST', 1 };
 		// If another app already owns the combination this just fails; the menu still works.
-		RegisterEventHotKey(kVK_ANSI_I, controlKey | optionKey, hkid, GetApplicationEventTarget(), 0, &instinctHotKey);
+		OSStatus st = RegisterEventHotKey(kVK_ANSI_I, controlKey | optionKey, hkid, GetApplicationEventTarget(), 0, &instinctHotKey);
+		instinctHotKeyState = (st == noErr) ? 1 : 0;
+		NSLog(@"Instinct: global shortcut %@", st == noErr ? @"registered" : @"not available");
 	});
 }
 

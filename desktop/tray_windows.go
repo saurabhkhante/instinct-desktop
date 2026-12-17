@@ -34,7 +34,15 @@ const (
 	trayHotKey    = 100
 )
 
-const globalHotkey = "Ctrl+Alt+I"
+var hotkeyFailed atomic.Bool
+
+// hotkeyLabel is the shortcut to tell people about, or "" when it could not be registered.
+func hotkeyLabel() string {
+	if hotkeyFailed.Load() {
+		return ""
+	}
+	return "Ctrl+Alt+I"
+}
 
 const canMenubar = true
 
@@ -87,6 +95,7 @@ func setupTray(a *App) {
 	go func() {
 		hk := hotkey.New([]hotkey.Modifier{hotkey.ModCtrl, hotkey.ModAlt}, hotkey.KeyI)
 		if err := hk.Register(); err != nil {
+			hotkeyFailed.Store(true)
 			return // another program owns the shortcut; the icon still works
 		}
 		for range hk.Keydown() {

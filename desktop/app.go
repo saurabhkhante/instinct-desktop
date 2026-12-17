@@ -135,7 +135,7 @@ func (a *App) Boot() Boot {
 		CanNotify:     a.notifyOK,
 		Version:       Version,
 		Layout:        "window",
-		Hotkey:        globalHotkey,
+		Hotkey:        hotkeyLabel(),
 		CanMenubar:    canMenubar,
 	}
 	if p := a.store.settings().Panel; p != "" && (p != "menubar" || canMenubar) {

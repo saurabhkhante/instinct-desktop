@@ -8,7 +8,7 @@ import wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 // lives in its window and taskbar entry.
 func setupTray(*App) {}
 
-const globalHotkey = ""
+func hotkeyLabel() string { return "" }
 
 func hideApp(a *App) { wruntime.WindowMinimise(a.ctx) }
 

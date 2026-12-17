@@ -50,6 +50,7 @@ type streamEvent struct {
 	State         string          `json:"state"`
 	ExpiresInMs   float64         `json:"expiresInMs"`
 	ReadAt        json.RawMessage `json:"readAt"`
+	Icon          string          `json:"icon"` // chat.run "working": the kind of work, e.g. "search"
 }
 
 type streamAction int
@@ -98,7 +99,8 @@ type Activity struct {
 	Kind   string `json:"kind"` // "typing", "run", "step" or "read"
 	Active bool   `json:"active"`
 	TTLMs  int64  `json:"ttlMs"`
-	At     int64  `json:"at,omitempty"` // for "read": when, unix ms
+	At     int64  `json:"at,omitempty"`    // for "read": when, unix ms
+	Doing  string `json:"doing,omitempty"` // for "run": what kind of work, as Instinct names it
 }
 
 // parseTime reads a timestamp the API may send as unix seconds, unix
@@ -141,6 +143,14 @@ func activityOf(ev streamEvent) Activity {
 	ttl := int64(ev.ExpiresInMs)
 	if ttl <= 0 || ttl > 120_000 {
 		ttl = 30_000
+	}
+	if kind == "run" {
+		// "started" and "working" both mean a reply is under way; only "stopped" ends it.
+		a := Activity{Kind: kind, Active: ev.State != "stopped", TTLMs: ttl}
+		if ev.State == "working" {
+			a.Doing = ev.Icon
+		}
+		return a
 	}
 	return Activity{Kind: kind, Active: ev.State == "started", TTLMs: ttl}
 }

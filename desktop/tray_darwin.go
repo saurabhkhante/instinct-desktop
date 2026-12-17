@@ -12,6 +12,7 @@ int instinctIsFrontmost(void);
 void instinctHideApp(void);
 void instinctPlaceUnderTray(int width, int height);
 void instinctNormalLevel(void);
+int instinctHotKeyOK(void);
 */
 import "C"
 
@@ -67,7 +68,14 @@ func handleTray(action int) {
 	}
 }
 
-const globalHotkey = "⌃⌥I"
+// hotkeyLabel is the shortcut to tell people about, or "" when another app
+// already holds it and ours could not be registered.
+func hotkeyLabel() string {
+	if C.instinctHotKeyOK() == 0 {
+		return ""
+	}
+	return "⌃⌥I"
+}
 
 func hideApp(a *App) { C.instinctHideApp() }
 

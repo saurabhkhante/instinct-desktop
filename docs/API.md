@@ -103,7 +103,7 @@ is not in the stream**; events tell you something changed, and you fetch it.
 | `chat.changed` | `channel: "internal"` | Internal steps; not for display |
 | `chat.changed` | `reason: "message_read"` / `"chat_wake_changed"` | Read receipts / wake state; ignore |
 | `chat.typing` | `state`, `expiresInMs` | Instinct is typing |
-| `chat.run` | `state: "started" \| "stopped"`, `expiresInMs` | A reply turn started or ended |
+| `chat.run` | `state: "started" \| "working" \| "stopped"`, `expiresInMs`, and on "working" an `icon` (e.g. `search`) and `turn` | A reply turn started, is doing a kind of work, or ended |
 
 Rather than fetching only `latestEventId`, the desktop app asks for every event after the newest one it
 has shown (`chatHistory(after:)`). That way nothing is missed when several events arrive at once or the

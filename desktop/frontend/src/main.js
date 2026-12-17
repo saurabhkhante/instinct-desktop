@@ -588,6 +588,22 @@ function resetLog() {
 
 // ---- live activity: what Instinct is doing right now -----------------------------
 
+// Instinct names the kind of work it is doing ("search"). Say it in words; an
+// unfamiliar name is shown as given rather than hidden.
+const DOING = {
+  search: 'Searching', web: 'Browsing', browser: 'Browsing', globe: 'Browsing', calendar: 'Checking your calendar',
+  mail: 'Checking your mail', email: 'Checking your mail', file: 'Reading a file', document: 'Reading a document',
+  code: 'Running code', terminal: 'Running code', map: 'Looking at the map', location: 'Looking at the map',
+  phone: 'Making a call', image: 'Looking at a picture', memory: 'Remembering', think: 'Thinking', brain: 'Thinking',
+};
+function doingLabel(name) {
+  if (!name) return '';
+  const key = String(name).toLowerCase();
+  if (DOING[key]) return DOING[key];
+  const words = key.replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 30);
+  return words ? `Working: ${words}` : '';
+}
+
 let typingTimer = null;
 function refreshTyping() {
   const now = Date.now();
@@ -595,12 +611,12 @@ function refreshTyping() {
   const until = Math.max(typing, run, step, state.awaitingUntil);
   const show = until > now && state.connState === 'live';
   const stick = nearBottom();
-  if (!show) { state.steps = 0; state.workingSince = 0; }
+  if (!show) { state.steps = 0; state.workingSince = 0; state.doing = ''; }
   else if (!state.workingSince) state.workingSince = now;
   ui.activity.hidden = !show;
   if (show) {
     const working = Math.max(run, step) > now;
-    ui.activityLabel.textContent = typing > now ? 'Writing a reply' : working ? 'Working on it' : 'Sent to Instinct';
+    ui.activityLabel.textContent = typing > now ? 'Writing a reply' : working ? (doingLabel(state.doing) || 'Working on it') : 'Sent to Instinct';
     const secs = Math.floor((now - state.workingSince) / 1000);
     const parts = [];
     if (state.steps > 0) parts.push(state.steps === 1 ? '1 step' : `${state.steps} steps`);
@@ -1256,6 +1272,7 @@ EventsOn('instinct:activity', (a) => {
     state.steps += 1;
   }
   state.activity[kind] = until;
+  if (kind === 'run') state.doing = a.active ? (a.doing || '') : '';
   if (!a.active && kind === 'run') { state.awaitingUntil = 0; state.activity.step = 0; }
   refreshTyping();
 });
