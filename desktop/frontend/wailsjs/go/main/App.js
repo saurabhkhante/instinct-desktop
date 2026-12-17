@@ -26,6 +26,10 @@ export function Notify(arg1, arg2) {
   return window['go']['main']['App']['Notify'](arg1, arg2);
 }
 
+export function React(arg1, arg2) {
+  return window['go']['main']['App']['React'](arg1, arg2);
+}
+
 export function Resume() {
   return window['go']['main']['App']['Resume']();
 }
@@ -38,6 +42,10 @@ export function SendFiles(arg1, arg2, arg3) {
   return window['go']['main']['App']['SendFiles'](arg1, arg2, arg3);
 }
 
+export function SendReply(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SendReply'](arg1, arg2, arg3, arg4);
+}
+
 export function SetLayout(arg1) {
   return window['go']['main']['App']['SetLayout'](arg1);
 }
@@ -48,4 +56,12 @@ export function SetNotifications(arg1) {
 
 export function SignOut() {
   return window['go']['main']['App']['SignOut']();
+}
+
+export function TopicMessages(arg1) {
+  return window['go']['main']['App']['TopicMessages'](arg1);
+}
+
+export function Topics(arg1) {
+  return window['go']['main']['App']['Topics'](arg1);
 }

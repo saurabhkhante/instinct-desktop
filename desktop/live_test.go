@@ -274,3 +274,86 @@ func TestLiveSendImage(t *testing.T) {
 		t.Fatalf("mine=%v reply=%v", mine, reply)
 	}
 }
+
+// TestLiveReact puts an emoji on Instinct's latest message and checks it shows
+// up in history. It changes the real conversation, so it needs its own switch.
+func TestLiveReact(t *testing.T) {
+	emoji := os.Getenv("INSTINCT_LIVE_REACT")
+	if emoji == "" {
+		t.Skip("set INSTINCT_LIVE_REACT to an emoji to run")
+	}
+	c := liveConn(t)
+	msgs, _, err := c.loadRecent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := ""
+	for _, m := range msgs {
+		if m.Kind == "assistant" {
+			target = m.ID
+		}
+	}
+	if target == "" {
+		t.Skip("no message from Instinct to react to")
+	}
+	if err := c.sendWith("", randHex(16), map[string]any{"reaction": map[string]any{"targetEventId": target, "emoji": emoji}}); err != nil {
+		t.Fatalf("react: %v", err)
+	}
+	time.Sleep(3 * time.Second)
+	c2 := liveConn(t)
+	msgs, _, err = c2.loadRecent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		if m.ID == target {
+			t.Logf("after reacting: mine=%q instinct=%q", m.MyReaction, m.Reaction)
+			if m.MyReaction != emoji {
+				t.Errorf("reaction not recorded")
+			}
+		}
+	}
+	ts, err := c2.topics("")
+	if err != nil {
+		t.Fatalf("topics: %v", err)
+	}
+	t.Logf("%d topics", len(ts))
+	if len(ts) > 0 {
+		tm, err := c2.topicMessages(ts[0].ID)
+		t.Logf("topic %q: %d messages, err=%v", ts[0].Title, len(tm), err)
+	}
+}
+
+func liveConn(t *testing.T) *conn {
+	t.Helper()
+	cookies := parseCookieInput(os.Getenv("INSTINCT_COOKIE"))
+	if f := os.Getenv("INSTINCT_SESSION_FILE"); cookies == nil && f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct {
+			Cookies []struct{ Name, Value string } `json:"cookies"`
+		}
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		cookies = map[string]string{}
+		for _, c := range s.Cookies {
+			cookies[c.Name] = c.Value
+		}
+	}
+	if cookies == nil {
+		t.Skip("no session")
+	}
+	api, err := newAPIClient(cookies, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newConn(context.Background(), api, &recorder{})
+	t.Cleanup(c.close)
+	if err := c.authenticate(); err != nil {
+		t.Fatal(err)
+	}
+	return c
+}

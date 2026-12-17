@@ -164,6 +164,8 @@ type fakeInstinct struct {
 	tickets      int
 	streamFn     func(w http.ResponseWriter, r *http.Request, flush func())
 	sent         []string
+	inputs       []map[string]any
+	topicQueries []string
 	lastUA       string
 }
 
@@ -232,12 +234,27 @@ func (f *fakeInstinct) handler() http.Handler {
 			in := body.Variables["input"].(map[string]any)
 			f.mu.Lock()
 			f.sent = append(f.sent, in["message"].(string))
+			f.inputs = append(f.inputs, in)
 			if ids, ok := in["uploadIds"].([]any); ok {
 				f.sentUploads = append(f.sentUploads, ids...)
 			}
 			f.mu.Unlock()
-			f.addEvent("user", in["message"].(string), in["clientMessageId"].(string))
+			if in["reaction"] == nil {
+				f.addEvent("user", in["message"].(string), in["clientMessageId"].(string))
+			}
 			reply(map[string]any{"sendPersistentChatMessage": map[string]any{"chatId": "chat-1"}})
+		case strings.Contains(q, "chatThreadSearch"), strings.Contains(q, "chatThreads"):
+			f.mu.Lock()
+			f.topicQueries = append(f.topicQueries, fmt.Sprint(body.Variables["query"]))
+			f.mu.Unlock()
+			reply(map[string]any{"r": map[string]any{"threads": []map[string]any{
+				{"id": "t1", "title": "Jazz", "icon": "ticket", "preview": "links", "replyCount": 3, "lastActivityAt": 1797508592},
+			}}})
+		case strings.Contains(q, "chatThread("):
+			reply(map[string]any{"chatThread": map[string]any{"events": []map[string]any{
+				{"id": "e2", "createdAt": 2, "message": map[string]any{"role": "assistant", "content": "second"}},
+				{"id": "e1", "createdAt": 1, "message": map[string]any{"role": "user", "content": "first"}},
+			}}})
 		case strings.Contains(q, "after: $after"):
 			after, _ := body.Variables["after"].(string)
 			limit := int(body.Variables["limit"].(float64))
@@ -302,6 +319,7 @@ func testAPI(t *testing.T, srv *httptest.Server, onRotate func(map[string]string
 }
 
 type recorder struct {
+	patched  []UIPatch
 	mu       sync.Mutex
 	statuses []string
 	msgs     []UIMessage
@@ -315,6 +333,11 @@ func (r *recorder) status(s Status) {
 }
 func (r *recorder) messages(m []UIMessage) { r.mu.Lock(); r.msgs = append(r.msgs, m...); r.mu.Unlock() }
 func (r *recorder) activity(a Activity)    { r.mu.Lock(); r.acts = append(r.acts, a); r.mu.Unlock() }
+func (r *recorder) patches(p []UIPatch) {
+	r.mu.Lock()
+	r.patched = append(r.patched, p...)
+	r.mu.Unlock()
+}
 func (r *recorder) snapshot() ([]string, []UIMessage, []Activity) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -556,5 +579,105 @@ func TestUploadThenSend(t *testing.T) {
 	}
 	if x, _, _ := panelDock("left", 1440, 900); x != panelMargin {
 		t.Errorf("panelDock left: x=%d", x)
+	}
+}
+
+func TestReactionsAndLinkPreview(t *testing.T) {
+	var e historyEvent
+	_ = json.Unmarshal([]byte(`{"id":"e9","message":{"role":"assistant","content":"https://x.test/a",
+		"reactions":{"user":null,"instinct":"👀"},
+		"linkPreview":{"url":"https://x.test/a","title":"A page","imageUrl":"http://insecure.test/i.png","place":{"name":"Sabha"}}}}`), &e)
+	m, ok := toUIMessage(e)
+	if !ok || m.Reaction != "👀" || m.MyReaction != "" || m.Link == nil || m.Link.Title != "A page" || m.Link.Place != "Sabha" {
+		t.Fatalf("%+v link=%+v", m, m.Link)
+	}
+	if m.Link.Image != "" {
+		t.Errorf("non-https preview image kept: %q", m.Link.Image)
+	}
+	if _, act := classify(`{"type":"chat.changed","chatId":"c1","reason":"message_reaction_changed","channel":"app"}`, "c1"); act != actSync {
+		t.Errorf("unknown app change should sync, got %v", act)
+	}
+}
+
+func TestPromptsDraftsThreadsAndLocation(t *testing.T) {
+	parse := func(raw string) (UIMessage, bool) {
+		var e historyEvent
+		if err := json.Unmarshal([]byte(raw), &e); err != nil {
+			t.Fatal(err)
+		}
+		return toUIMessage(e)
+	}
+	m, ok := parse(`{"id":"p1","interaction":{"title":"Send email","question":"Send this to Dana?","body":"Subject: hi","options":["Send","Edit"]}}`)
+	if !ok || m.Kind != "prompt" || m.Content != "Send this to Dana?" || m.Who != "Send email" || m.Detail != "Subject: hi" || len(m.Options) != 2 {
+		t.Errorf("prompt: %+v", m)
+	}
+	m, _ = parse(`{"id":"p2","interaction":{"title":"Pick","options":[{"label":"A"},{"label":"B"}]}}`)
+	if m.Content != "Pick" || m.Who != "" || len(m.Options) != 2 || m.Options[1] != "B" {
+		t.Errorf("object options: %+v", m)
+	}
+	m, ok = parse(`{"id":"a1","interactionResponse":{"approved":true}}`)
+	if !ok || m.Kind != "answer" || m.Content != "Approved" {
+		t.Errorf("answer: %+v", m)
+	}
+	if m, _ = parse(`{"id":"a2","interactionResponse":{"approved":false}}`); m.Content != "Declined" {
+		t.Errorf("declined: %+v", m)
+	}
+	if _, ok = parse(`{"id":"a3","interactionResponse":{}}`); ok {
+		t.Error("empty answer shown")
+	}
+	m, ok = parse(`{"id":"d1","draftField":{"label":"Email to Dana","content":"Hi Dana"}}`)
+	if !ok || m.Kind != "draft" || m.Who != "Email to Dana" || m.Content != "Hi Dana" {
+		t.Errorf("draft: %+v", m)
+	}
+	m, ok = parse(`{"id":"m1","message":{"role":"user","content":"","location":{"lat":12.97,"lng":77.59},
+		"threadId":"t1","threadTitle":"Bengaluru events","replyTo":{"preview":" earlier words "},
+		"attachmentReactions":[{"attachmentIndex":0,"user":null,"instinct":"👀"}]}}`)
+	if !ok || m.Link == nil || !strings.Contains(m.Link.URL, "12.970000,77.590000") || m.Thread != "Bengaluru events" || m.ReplyTo != "earlier words" || m.Reaction != "👀" {
+		t.Errorf("message extras: %+v link=%+v", m, m.Link)
+	}
+}
+
+func TestTopicsReactAndReply(t *testing.T) {
+	f, srv := newFake(t)
+	api := testAPI(t, srv, nil)
+	c := newConn(context.Background(), api, &recorder{})
+	defer c.close()
+	if err := c.authenticate(); err != nil {
+		t.Fatal(err)
+	}
+	ts, err := c.topics("")
+	if err != nil || len(ts) != 1 || ts[0].Title != "Jazz" || ts[0].Replies != 3 || ts[0].At != 1797508592000 {
+		t.Fatalf("topics: %+v %v", ts, err)
+	}
+	if _, err := c.topics(" jazz "); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := c.topicMessages("t1")
+	if err != nil || len(msgs) != 2 || msgs[0].Content != "first" {
+		t.Fatalf("topic messages not oldest first: %+v %v", msgs, err)
+	}
+	if err := c.sendWith("", "cid-r", map[string]any{"reaction": map[string]any{"targetEventId": "e1", "emoji": "👍"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.sendWith("what time?", "cid-q", map[string]any{"replyToEventId": "e2"}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.topicQueries) != 2 || f.topicQueries[1] != "jazz" {
+		t.Errorf("topic queries: %q", f.topicQueries)
+	}
+	if len(f.inputs) != 2 {
+		t.Fatalf("inputs: %v", f.inputs)
+	}
+	r, _ := f.inputs[0]["reaction"].(map[string]any)
+	if _, has := f.inputs[0]["clientMessageId"]; has {
+		t.Error("reaction sent with a client id")
+	}
+	if r["targetEventId"] != "e1" || r["emoji"] != "👍" {
+		t.Errorf("reaction input: %v", f.inputs[0])
+	}
+	if f.inputs[1]["replyToEventId"] != "e2" || f.inputs[1]["message"] != "what time?" {
+		t.Errorf("reply input: %v", f.inputs[1])
 	}
 }

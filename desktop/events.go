@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -80,6 +81,11 @@ func classify(payload, chatID string) (streamEvent, streamAction) {
 		// Instinct has read what we sent.
 		if ev.Reason == "message_read" && ev.Channel == "app" {
 			return ev, actActivity
+		}
+		// Anything else that changed the conversation (a reaction, an edit):
+		// a sync is cheap and also refreshes reactions and read state.
+		if ev.Reason != "chat_wake_changed" && ev.Channel == "app" {
+			return ev, actSync
 		}
 	case "chat.typing", "chat.run":
 		return ev, actActivity
@@ -169,7 +175,34 @@ type historyEvent struct {
 		Content         string          `json:"content"`
 		ClientMessageID string          `json:"clientMessageId"`
 		ReadAt          json.RawMessage `json:"readAt"`
-		Origin          *struct {
+		Reactions       *struct {
+			User     string `json:"user"`
+			Instinct string `json:"instinct"`
+		} `json:"reactions"`
+		ThreadID    string `json:"threadId"`
+		ThreadTitle string `json:"threadTitle"`
+		ReplyTo     *struct {
+			Preview   string `json:"preview"`
+			FromAgent bool   `json:"fromAgent"`
+		} `json:"replyTo"`
+		Location *struct {
+			Lat float64 `json:"lat"`
+			Lng float64 `json:"lng"`
+		} `json:"location"`
+		AttachmentReactions []struct {
+			User     string `json:"user"`
+			Instinct string `json:"instinct"`
+		} `json:"attachmentReactions"`
+		LinkPreview *struct {
+			URL         string `json:"url"`
+			Title       string `json:"title"`
+			Description string `json:"description"`
+			ImageURL    string `json:"imageUrl"`
+			Place       *struct {
+				Name string `json:"name"`
+			} `json:"place"`
+		} `json:"linkPreview"`
+		Origin *struct {
 			AgentDisplayName string `json:"agentDisplayName"`
 		} `json:"origin"`
 		Attachments []struct {
@@ -191,18 +224,102 @@ type historyEvent struct {
 	ToolInvocation *struct {
 		ToolName string `json:"toolName"`
 	} `json:"toolInvocation"`
+	// Instinct asking for a decision, and the answer it got.
+	Interaction *struct {
+		Title         string          `json:"title"`
+		Body          string          `json:"body"`
+		Question      string          `json:"question"`
+		Options       json.RawMessage `json:"options"`
+		ActionSummary string          `json:"actionSummary"`
+	} `json:"interaction"`
+	InteractionResponse *struct {
+		Approved  *bool           `json:"approved"`
+		Selected  json.RawMessage `json:"selected"`
+		Text      string          `json:"text"`
+		Summary   string          `json:"summary"`
+		Dismissed bool            `json:"dismissed"`
+	} `json:"interactionResponse"`
+	// Something Instinct drafted for us (an email, a message).
+	DraftField *struct {
+		Label   string `json:"label"`
+		Content string `json:"content"`
+	} `json:"draftField"`
+}
+
+// stringList reads a JSON value that may be a list of strings, a list of
+// objects with a label, a single string, or missing.
+func stringList(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var ss []string
+	if json.Unmarshal(raw, &ss) == nil {
+		return ss
+	}
+	ss = nil // a failed decode can leave blanks behind
+	var objs []map[string]any
+	if json.Unmarshal(raw, &objs) == nil {
+		for _, o := range objs {
+			for _, k := range []string{"label", "title", "text", "name", "value", "id"} {
+				if v, ok := o[k].(string); ok && v != "" {
+					ss = append(ss, v)
+					break
+				}
+			}
+		}
+		return ss
+	}
+	var one string
+	if json.Unmarshal(raw, &one) == nil && one != "" {
+		return []string{one}
+	}
+	return nil
+}
+
+func firstNonEmpty(ss ...string) string {
+	for _, s := range ss {
+		if s = strings.TrimSpace(s); s != "" {
+			return s
+		}
+	}
+	return ""
 }
 
 // UIMessage is what the frontend renders.
 type UIMessage struct {
-	ID       string   `json:"id"`
-	Kind     string   `json:"kind"` // user | assistant | tool | error
-	Who      string   `json:"who,omitempty"`
-	Content  string   `json:"content"`
-	At       int64    `json:"at"` // unix ms
-	ClientID string   `json:"clientId,omitempty"`
-	Files    []UIFile `json:"files,omitempty"`
-	ReadAt   int64    `json:"readAt,omitempty"` // unix ms; when Instinct read a message of ours
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"` // user | assistant | tool | error
+	Who        string   `json:"who,omitempty"`
+	Content    string   `json:"content"`
+	At         int64    `json:"at"` // unix ms
+	ClientID   string   `json:"clientId,omitempty"`
+	Files      []UIFile `json:"files,omitempty"`
+	ReadAt     int64    `json:"readAt,omitempty"`     // unix ms; when Instinct read a message of ours
+	Reaction   string   `json:"reaction,omitempty"`   // Instinct's emoji reaction to this message
+	MyReaction string   `json:"myReaction,omitempty"` // ours
+	Link       *UILink  `json:"link,omitempty"`
+	Thread     string   `json:"thread,omitempty"` // topic Instinct filed this under
+	ThreadID   string   `json:"threadId,omitempty"`
+	ReplyTo    string   `json:"replyTo,omitempty"` // preview of the message this answers
+	Detail     string   `json:"detail,omitempty"`  // prompt: the longer explanation
+	Options    []string `json:"options,omitempty"` // prompt: the choices offered
+}
+
+// UILink is the preview Instinct attached to a message that shares a link.
+type UILink struct {
+	URL         string `json:"url"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+	Image       string `json:"image,omitempty"`
+	Place       string `json:"place,omitempty"`
+}
+
+// UIPatch updates details of a message already on screen.
+type UIPatch struct {
+	ID         string `json:"id"`
+	ReadAt     int64  `json:"readAt,omitempty"`
+	Reaction   string `json:"reaction,omitempty"`
+	MyReaction string `json:"myReaction,omitempty"`
 }
 
 // UIFile is an attachment on a message. URLs are short-lived signed links.
@@ -235,11 +352,18 @@ const historyEventFields = `
 	id type createdAt
 	message {
 		role content clientMessageId readAt
+		reactions { user instinct }
+		linkPreview { url title description imageUrl place { name } }
+		threadId threadTitle replyTo { preview fromAgent } location { lat lng }
+		attachmentReactions { user instinct }
 		origin { agentDisplayName }
 		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs }
 	}
 	error { message }
-	toolInvocation { toolName }`
+	toolInvocation { toolName }
+	interaction { title body question options actionSummary }
+	interactionResponse { approved selected text summary dismissed }
+	draftField { label content }`
 
 func toUIMessage(e historyEvent) (UIMessage, bool) {
 	m := UIMessage{ID: e.ID, At: e.CreatedAt * 1000}
@@ -261,7 +385,37 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 				Width: a.Width, Height: a.Height, DurationMs: a.DurationMs,
 			})
 		}
-		if content == "" && len(m.Files) == 0 {
+		if r := e.Message.Reactions; r != nil {
+			m.Reaction, m.MyReaction = r.Instinct, r.User
+		}
+		for _, ar := range e.Message.AttachmentReactions {
+			if m.Reaction == "" {
+				m.Reaction = ar.Instinct
+			}
+			if m.MyReaction == "" {
+				m.MyReaction = ar.User
+			}
+		}
+		m.Thread, m.ThreadID = e.Message.ThreadTitle, e.Message.ThreadID
+		if e.Message.ReplyTo != nil {
+			m.ReplyTo = strings.TrimSpace(e.Message.ReplyTo.Preview)
+		}
+		if loc := e.Message.Location; loc != nil && (loc.Lat != 0 || loc.Lng != 0) {
+			m.Link = &UILink{
+				URL:   fmt.Sprintf("https://www.google.com/maps/search/?api=1&query=%.6f,%.6f", loc.Lat, loc.Lng),
+				Place: "Shared location",
+			}
+		}
+		if lp := e.Message.LinkPreview; lp != nil && strings.HasPrefix(lp.URL, "http") {
+			m.Link = &UILink{URL: lp.URL, Title: lp.Title, Description: lp.Description}
+			if strings.HasPrefix(lp.ImageURL, "https://") {
+				m.Link.Image = lp.ImageURL
+			}
+			if lp.Place != nil {
+				m.Link.Place = lp.Place.Name
+			}
+		}
+		if content == "" && len(m.Files) == 0 && m.Link == nil {
 			return m, false
 		}
 		m.Content = content
@@ -280,6 +434,40 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 		return m, true
 	case e.Error != nil && e.Error.Message != "":
 		m.Kind, m.Content = "error", e.Error.Message
+		return m, true
+	case e.Interaction != nil:
+		in := e.Interaction
+		m.Kind = "prompt"
+		m.Content = firstNonEmpty(in.Question, in.Title, in.ActionSummary)
+		if t := strings.TrimSpace(in.Title); t != m.Content {
+			m.Who = t
+		}
+		m.Detail = firstNonEmpty(in.Body, in.ActionSummary)
+		if m.Detail == m.Content {
+			m.Detail = ""
+		}
+		m.Options = stringList(in.Options)
+		return m, m.Content != ""
+	case e.InteractionResponse != nil:
+		r := e.InteractionResponse
+		m.Kind = "answer"
+		switch {
+		case r.Summary != "":
+			m.Content = r.Summary
+		case r.Dismissed:
+			m.Content = "Dismissed"
+		case r.Text != "":
+			m.Content = r.Text
+		case len(stringList(r.Selected)) > 0:
+			m.Content = strings.Join(stringList(r.Selected), ", ")
+		case r.Approved != nil && *r.Approved:
+			m.Content = "Approved"
+		case r.Approved != nil:
+			m.Content = "Declined"
+		}
+		return m, m.Content != ""
+	case e.DraftField != nil && strings.TrimSpace(e.DraftField.Content) != "":
+		m.Kind, m.Who, m.Content = "draft", e.DraftField.Label, strings.TrimSpace(e.DraftField.Content)
 		return m, true
 	case e.ToolInvocation != nil && e.ToolInvocation.ToolName != "":
 		m.Kind, m.Content = "tool", e.ToolInvocation.ToolName

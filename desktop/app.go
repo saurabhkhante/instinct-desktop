@@ -111,6 +111,7 @@ func (u uiEmitter) emit(name string, data any) {
 func (u uiEmitter) status(s Status)        { u.emit("status", s) }
 func (u uiEmitter) messages(m []UIMessage) { u.emit("messages", m) }
 func (u uiEmitter) activity(act Activity)  { u.emit("activity", act) }
+func (u uiEmitter) patches(p []UIPatch)    { u.emit("patches", p) }
 
 // ---- bound methods ---------------------------------------------------------------
 
@@ -151,6 +152,7 @@ type Connected struct {
 	Source   string      `json:"source"`
 	Messages []UIMessage `json:"messages"`
 	HasOlder bool        `json:"hasOlder"`
+	Working  bool        `json:"working"` // Instinct is already mid-reply
 }
 
 // Resume reconnects with the session saved from last time.
@@ -255,7 +257,7 @@ func (a *App) connect(cookies map[string]string, source string) (*Connected, err
 	if msgs == nil {
 		msgs = []UIMessage{}
 	}
-	return &Connected{Name: c.user, Source: source, Messages: msgs, HasOlder: more}, nil
+	return &Connected{Name: c.user, Source: source, Messages: msgs, HasOlder: more, Working: c.working}, nil
 }
 
 func (a *App) current() (*conn, error) {
@@ -307,8 +309,51 @@ func (a *App) Send(text, clientID string) error {
 
 // SendFiles uploads attachments, then posts them with an optional caption.
 func (a *App) SendFiles(text, clientID string, files []OutgoingFile) error {
-	if len(files) == 0 {
-		return a.Send(text, clientID)
+	return a.SendReply(text, clientID, "", files)
+}
+
+// React puts an emoji on a message. An empty emoji is ignored.
+func (a *App) React(eventID, emoji string) error {
+	eventID, emoji = strings.TrimSpace(eventID), strings.TrimSpace(emoji)
+	if eventID == "" || emoji == "" || len(emoji) > 32 {
+		return nil
+	}
+	c, err := a.current()
+	if err != nil {
+		return err
+	}
+	err = c.sendWith("", randHex(16), map[string]any{"reaction": map[string]any{"targetEventId": eventID, "emoji": emoji}})
+	if err == nil {
+		c.requestSync()
+	}
+	return err
+}
+
+// Topics lists the topics Instinct has filed the conversation under; with a
+// query it searches them.
+func (a *App) Topics(query string) ([]UITopic, error) {
+	c, err := a.current()
+	if err != nil {
+		return nil, err
+	}
+	return c.topics(query)
+}
+
+// TopicMessages returns the messages in one topic.
+func (a *App) TopicMessages(id string) ([]UIMessage, error) {
+	c, err := a.current()
+	if err != nil {
+		return nil, err
+	}
+	return c.topicMessages(id)
+}
+
+// SendReply posts a message, optionally with attachments and optionally as an
+// answer to one earlier message (replyTo is that message's id).
+func (a *App) SendReply(text, clientID, replyTo string, files []OutgoingFile) error {
+	text = strings.TrimSpace(text)
+	if text == "" && len(files) == 0 {
+		return nil
 	}
 	if len(files) > 10 {
 		return errors.New("attach up to 10 files at a time")
@@ -335,7 +380,14 @@ func (a *App) SendFiles(text, clientID string, files []OutgoingFile) error {
 		}
 		ids = append(ids, id)
 	}
-	return c.send(strings.TrimSpace(text), clientID, ids...)
+	extra := map[string]any{}
+	if len(ids) > 0 {
+		extra["uploadIds"] = ids
+	}
+	if replyTo = strings.TrimSpace(replyTo); replyTo != "" {
+		extra["replyToEventId"] = replyTo
+	}
+	return c.sendWith(text, clientID, extra)
 }
 
 // ---- layout: a normal window, or a slim panel docked to a screen edge -------------

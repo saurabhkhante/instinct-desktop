@@ -26,6 +26,26 @@ export namespace main {
 	        this.canMenubar = source["canMenubar"];
 	    }
 	}
+	export class UILink {
+	    url: string;
+	    title?: string;
+	    description?: string;
+	    image?: string;
+	    place?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new UILink(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.url = source["url"];
+	        this.title = source["title"];
+	        this.description = source["description"];
+	        this.image = source["image"];
+	        this.place = source["place"];
+	    }
+	}
 	export class UIFile {
 	    kind: string;
 	    name: string;
@@ -63,6 +83,14 @@ export namespace main {
 	    clientId?: string;
 	    files?: UIFile[];
 	    readAt?: number;
+	    reaction?: string;
+	    myReaction?: string;
+	    link?: UILink;
+	    thread?: string;
+	    threadId?: string;
+	    replyTo?: string;
+	    detail?: string;
+	    options?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new UIMessage(source);
@@ -78,6 +106,14 @@ export namespace main {
 	        this.clientId = source["clientId"];
 	        this.files = this.convertValues(source["files"], UIFile);
 	        this.readAt = source["readAt"];
+	        this.reaction = source["reaction"];
+	        this.myReaction = source["myReaction"];
+	        this.link = this.convertValues(source["link"], UILink);
+	        this.thread = source["thread"];
+	        this.threadId = source["threadId"];
+	        this.replyTo = source["replyTo"];
+	        this.detail = source["detail"];
+	        this.options = source["options"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -103,6 +139,7 @@ export namespace main {
 	    source: string;
 	    messages: UIMessage[];
 	    hasOlder: boolean;
+	    working: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Connected(source);
@@ -114,6 +151,7 @@ export namespace main {
 	        this.source = source["source"];
 	        this.messages = this.convertValues(source["messages"], UIMessage);
 	        this.hasOlder = source["hasOlder"];
+	        this.working = source["working"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -183,6 +221,30 @@ export namespace main {
 	    }
 	}
 	
+	
+	
+	export class UITopic {
+	    id: string;
+	    title: string;
+	    icon?: string;
+	    preview?: string;
+	    replies: number;
+	    at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new UITopic(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.icon = source["icon"];
+	        this.preview = source["preview"];
+	        this.replies = source["replies"];
+	        this.at = source["at"];
+	    }
+	}
 
 }
 

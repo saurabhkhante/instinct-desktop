@@ -5,7 +5,7 @@ import './style.css';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
-  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, Send, SendFiles, SignOut,
+  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, React, Topics, TopicMessages, SignOut,
   SetNotifications, Notify, SetLayout, HideWindow,
 } from '../wailsjs/go/main/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
@@ -26,6 +26,9 @@ const ui = {
   gate: $('gate'), connectBtn: $('connectBtn'), gateErr: $('gateErr'),
   pasteToggle: $('pasteToggle'), pastePanel: $('pastePanel'), pasteInput: $('pasteInput'), pasteBtn: $('pasteBtn'),
   composer: $('composer'), input: $('input'), send: $('send'),
+  topicsBtn: $('topicsBtn'), topics: $('topics'), topicsBack: $('topicsBack'), topicsSearch: $('topicsSearch'),
+  topicsTitle: $('topicsTitle'), topicsClose: $('topicsClose'), topicsBody: $('topicsBody'),
+  actions: $('actions'), replyBar: $('replyBar'), replyText: $('replyText'), replyCancel: $('replyCancel'),
 };
 
 const isMac = navigator.platform.toUpperCase().includes('MAC');
@@ -96,37 +99,77 @@ function stepLabel(tool) {
   return words ? words[0].toUpperCase() + words.slice(1) : 'Used a tool';
 }
 
-// A reply that is nothing but one link reads better as a card than as a raw URL.
-function linkCard(el) {
-  if (el.children.length !== 1 || el.firstElementChild.tagName !== 'P') return;
-  const p = el.firstElementChild;
-  const a = p.children.length === 1 && p.firstElementChild.tagName === 'A' ? p.firstElementChild : null;
-  if (!a || p.textContent.trim() !== a.textContent.trim()) return;
-  let u;
-  try { u = new URL(a.getAttribute('href')); } catch { return; }
-  if (!/^https?:$/.test(u.protocol)) return;
+const PIN_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s5.5-4.9 5.5-9.3A5.5 5.5 0 0 0 4.5 8.7C4.5 13.1 10 18 10 18z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10" cy="8.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
+
+const onlyUrl = (text) => /^https?:\/\/\S+$/.test((text || '').trim());
+
+function mapQuery(u) {
   const host = u.hostname.replace(/^www\./, '');
-  let title = a.textContent.trim() === a.getAttribute('href') ? '' : a.textContent.trim();
-  if (!title && /(^|\.)google\.[a-z.]+$/.test(host) && u.pathname.startsWith('/maps')) {
-    const q = u.searchParams.get('query') || u.searchParams.get('q') || u.searchParams.get('destination');
-    title = q ? `Map: ${q}` : 'Open in Google Maps';
+  if (!/(^|\.)google\.[a-z.]+$/.test(host) && host !== 'maps.apple.com' && host !== 'maps.app.goo.gl') return null;
+  if (host.startsWith('google.') && !u.pathname.startsWith('/maps')) return null;
+  return u.searchParams.get('query') || u.searchParams.get('q') || u.searchParams.get('destination') || u.searchParams.get('address') || '';
+}
+
+// A shared link as a card: a map pin for places, the page's picture when
+// Instinct sent one, otherwise the site's initial.
+function linkCard(link) {
+  let u;
+  try { u = new URL(link.url); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const host = u.hostname.replace(/^www\./, '');
+  const place = mapQuery(u);
+  const a = document.createElement('a');
+  a.href = link.url;
+  const text = document.createElement('span');
+  text.className = 'linkcard-text';
+  const t = document.createElement('span'); t.className = 'linkcard-title';
+  const h = document.createElement('span'); h.className = 'linkcard-host';
+  text.append(t, h);
+  if (place !== null || link.place) {
+    a.className = 'linkcard';
+    const glyph = document.createElement('span');
+    glyph.className = 'linkcard-glyph';
+    glyph.innerHTML = PIN_ICON;
+    t.textContent = link.place || place || 'Map';
+    h.textContent = 'Open in Maps';
+    a.append(glyph, text);
+    return a;
   }
-  if (!title) {
-    const tail = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '').replace(/[-_+]+/g, ' ');
-    title = tail && tail.length > 2 ? tail : host;
+  const tail = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '').replace(/[-_+]+/g, ' ');
+  t.textContent = link.title || (tail.length > 2 ? tail : host);
+  h.textContent = host;
+  if (link.image) {
+    a.className = 'linkcard tall';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => { img.remove(); a.classList.remove('tall'); };
+    img.src = link.image;
+    a.append(img, text);
+    return a;
   }
   a.className = 'linkcard';
-  el.classList.add('bare');
-  a.textContent = '';
   const glyph = document.createElement('span');
   glyph.className = 'linkcard-glyph';
   glyph.textContent = host[0].toUpperCase();
-  const text = document.createElement('span');
-  text.className = 'linkcard-text';
-  const t = document.createElement('span'); t.className = 'linkcard-title'; t.textContent = title;
-  const h = document.createElement('span'); h.className = 'linkcard-host'; h.textContent = host;
-  text.append(t, h);
   a.append(glyph, text);
+  return a;
+}
+
+// Instinct's emoji reaction sits on the corner of the bubble it reacts to.
+function setReactions(el, m) {
+  const host = el.querySelector('.bubble, .md, .files, .linkcard');
+  el.querySelectorAll('.react').forEach((x) => x.remove());
+  el.dataset.reaction = m.reaction || '';
+  el.dataset.myReaction = m.myReaction || '';
+  const emoji = [m.reaction, m.myReaction].filter(Boolean).join(' ');
+  el.classList.toggle('reacted', !!emoji);
+  if (!emoji || !host) return;
+  const chip = document.createElement('span');
+  chip.className = 'react';
+  chip.textContent = emoji;
+  host.appendChild(chip);
 }
 
 const sizeLabel = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : n ? `${n} B` : '');
@@ -216,9 +259,41 @@ function refreshRead() {
   }
 }
 
+// What a message hangs off: the earlier message it answers, and its topic.
+function decorate(el, m) {
+  if (m.thread) { el.dataset.thread = m.thread; el.dataset.threadId = m.threadId || ''; }
+  if (m.content) el.dataset.text = m.content.slice(0, 4000);
+  if (m.replyTo) {
+    const q = document.createElement('div');
+    q.className = 'quote';
+    q.textContent = m.replyTo;
+    el.appendChild(q);
+  }
+}
+
+// A small caption where the conversation moves to a new topic. Click to open it.
+function refreshTopics() {
+  let prev = '';
+  for (const el of ui.messages.querySelectorAll('.turn')) {
+    const t = el.dataset.thread || '';
+    const show = !!t && t !== prev;
+    let cap = el.querySelector(':scope > .topic');
+    if (show && !cap) {
+      cap = document.createElement('button');
+      cap.className = 'topic';
+      cap.textContent = t;
+      cap.onclick = () => openTopic({ id: el.dataset.threadId, title: t });
+      el.prepend(cap);
+    } else if (!show && cap) cap.remove();
+    el.classList.toggle('topic-start', show);
+    if (t) prev = t;
+  }
+}
+
 function userTurn(text, m = {}) {
   const el = document.createElement('div');
   el.className = 'turn me';
+  decorate(el, m);
   if (m.files?.length) el.appendChild(filesBlock(m.files));
   if (text) {
     const bubble = document.createElement('div');
@@ -229,6 +304,7 @@ function userTurn(text, m = {}) {
   el.appendChild(metaLine(m));
   if (m.readAt) el.dataset.readAt = String(m.readAt);
   if (m.at) el.dataset.at = String(m.at);
+  setReactions(el, m);
   return el;
 }
 
@@ -241,6 +317,7 @@ function buildBubble(m) {
     case 'assistant': {
       el = document.createElement('div');
       el.className = 'turn bot';
+      decorate(el, m);
       if (m.who && m.who !== 'Instinct') {
         const who = document.createElement('div');
         who.className = 'who';
@@ -249,10 +326,12 @@ function buildBubble(m) {
       }
       const body = document.createElement('div');
       body.className = 'md';
-      renderMarkdown(body, m.content);
-      linkCard(body);
-      const meta = metaLine(m);
-      if (m.content && !body.classList.contains('bare')) {
+      // A message that is only a link shows as its card; otherwise text, then the card.
+      const link = m.link || (onlyUrl(m.content) ? { url: m.content.trim() } : null);
+      const card = link ? linkCard(link) : null;
+      const showText = m.content && !(card && onlyUrl(m.content));
+      if (showText) {
+        renderMarkdown(body, m.content);
         const copy = document.createElement('button');
         copy.className = 'copy';
         copy.title = 'Copy';
@@ -263,9 +342,12 @@ function buildBubble(m) {
           setTimeout(() => { copy.innerHTML = COPY_ICON; copy.title = 'Copy'; }, 1400);
         };
         body.appendChild(copy);
+        el.appendChild(body);
       }
-      if (m.content) el.appendChild(body);
+      if (card) el.appendChild(card);
       if (m.files?.length) el.appendChild(filesBlock(m.files));
+      const meta = metaLine(m);
+      setReactions(el, m);
       el.appendChild(meta);
       break;
     }
@@ -275,6 +357,46 @@ function buildBubble(m) {
       el.textContent = stepLabel(m.content);
       if (m.at) el.title = new Date(m.at).toLocaleString();
       break;
+    case 'prompt': {
+      // Instinct asking for a decision. Choosing an option writes it in the message box.
+      el = document.createElement('div');
+      el.className = 'turn bot';
+      const card = document.createElement('div');
+      card.className = 'ask';
+      if (m.who) { const w = document.createElement('div'); w.className = 'ask-label'; w.textContent = m.who; card.appendChild(w); }
+      const q = document.createElement('div'); q.className = 'ask-q'; q.textContent = m.content; card.appendChild(q);
+      if (m.detail) { const d = document.createElement('div'); d.className = 'ask-detail'; d.textContent = m.detail; card.appendChild(d); }
+      if (m.options?.length) {
+        const row = document.createElement('div');
+        row.className = 'ask-options';
+        for (const o of m.options) {
+          const b = document.createElement('button');
+          b.className = 'ask-option';
+          b.textContent = o;
+          b.onclick = () => { ui.input.value = o; autosize(); refreshSend(); ui.input.focus(); };
+          row.appendChild(b);
+        }
+        card.appendChild(row);
+      }
+      el.append(card, metaLine(m));
+      break;
+    }
+    case 'answer':
+      el = document.createElement('div');
+      el.className = 'note';
+      el.textContent = m.content;
+      break;
+    case 'draft': {
+      el = document.createElement('div');
+      el.className = 'turn bot';
+      const card = document.createElement('div');
+      card.className = 'ask draft';
+      const w = document.createElement('div'); w.className = 'ask-label'; w.textContent = m.who || 'Draft'; card.appendChild(w);
+      const d = document.createElement('div'); d.className = 'ask-detail'; d.textContent = m.content; card.appendChild(d);
+      el.dataset.text = m.content.slice(0, 4000);
+      el.append(card, metaLine(m));
+      break;
+    }
     case 'error':
       el = document.createElement('div');
       el.className = 'note err';
@@ -316,7 +438,7 @@ function appendMessages(list, live) {
     if (!el) continue;
     if (live) el.classList.add('fresh');
     ui.messages.appendChild(el);
-    if (m.kind === 'assistant' || m.kind === 'error') {
+    if (['assistant', 'error', 'prompt', 'draft'].includes(m.kind)) {
       gotReply = true;
       if (live) maybeNotify(m);
     }
@@ -324,6 +446,7 @@ function appendMessages(list, live) {
   if (gotReply) { state.awaitingUntil = 0; state.activity.typing = 0; }
   ui.empty.hidden = ui.messages.childElementCount > 0;
   refreshRead();
+  refreshTopics();
   refreshTyping();
   if (stick) scrollToBottom();
   else if (live && list.length) ui.jump.hidden = false;
@@ -351,6 +474,7 @@ function prependMessages(list) {
   }
   ui.messages.prepend(frag);
   refreshRead();
+  refreshTopics();
   ui.log.scrollTop += ui.log.scrollHeight - before;
 }
 
@@ -435,6 +559,10 @@ function showGate(message = '') {
   ui.gate.hidden = false;
   ui.composer.hidden = true;
   ui.menuWrap.hidden = true;
+  ui.topicsBtn.hidden = true;
+  closeTopics();
+  closeActions();
+  setReply(null);
   ui.banner.hidden = true;
   ui.log.hidden = true;
   ui.jump.hidden = true;
@@ -450,6 +578,7 @@ function showChat() {
   ui.log.hidden = false;
   ui.composer.hidden = false;
   ui.menuWrap.hidden = false;
+  ui.topicsBtn.hidden = false;
   ui.pasteInput.value = '';
 }
 
@@ -470,6 +599,7 @@ function onConnected(res) {
   appendMessages(res.messages || [], false);
   ui.older.hidden = !res.hasOlder;
   setConn('live');
+  if (res.working) { state.activity.run = Date.now() + 90000; refreshTyping(); }
   scrollToBottom();
   ui.input.focus();
 }
@@ -519,7 +649,7 @@ function newClientId() {
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-async function deliver(text, clientId, bubble, files = []) {
+async function deliver(text, clientId, bubble, files = [], replyTo = '') {
   const time = bubble.querySelector('.time');
   bubble.classList.add('pending');
   bubble.classList.remove('failed');
@@ -528,12 +658,8 @@ async function deliver(text, clientId, bubble, files = []) {
   state.awaitingUntil = Date.now() + 45000;
   refreshTyping();
   try {
-    if (files.length) {
-      time.textContent = files.length === 1 ? 'Uploading…' : `Uploading ${files.length} files…`;
-      await SendFiles(text, clientId, files.map(({ name, mime, data }) => ({ name, mime, data })));
-    } else {
-      await Send(text, clientId);
-    }
+    if (files.length) time.textContent = files.length === 1 ? 'Uploading…' : `Uploading ${files.length} files…`;
+    await SendReply(text, clientId, replyTo, files.map(({ name, mime, data }) => ({ name, mime, data })));
     bubble.classList.remove('pending');
     bubble.dataset.at = String(Date.now());
     time.textContent = timeLabel(Date.now());
@@ -546,7 +672,7 @@ async function deliver(text, clientId, bubble, files = []) {
     r.className = 'retry';
     time.textContent = `Not sent: ${errText(e)}`;
     r.textContent = 'Try again';
-    r.onclick = () => deliver(text, clientId, bubble, files);
+    r.onclick = () => deliver(text, clientId, bubble, files, replyTo);
     bubble.querySelector('.meta').appendChild(r);
   }
 }
@@ -556,7 +682,9 @@ function send() {
   const files = state.files;
   if ((!text && !files.length) || state.connState !== 'live') return;
   const clientId = newClientId();
-  const bubble = userTurn(text, { files: files.map((f) => ({ kind: f.mime.startsWith('image/') ? 'image' : 'file', name: f.name, size: f.size, url: f.url })) });
+  const reply = state.reply;
+  setReply(null);
+  const bubble = userTurn(text, { content: text, replyTo: reply?.preview, files: files.map((f) => ({ kind: f.mime.startsWith('image/') ? 'image' : 'file', name: f.name, size: f.size, url: f.url })) });
   state.files = [];
   renderTray();
   localStorage.removeItem('draft');
@@ -572,8 +700,175 @@ function send() {
   ui.input.value = '';
   autosize();
   scrollToBottom();
-  deliver(text, clientId, bubble, files);
+  deliver(text, clientId, bubble, files, reply?.id || '');
 }
+
+// ---- replying to one message, reacting, copying -----------------------------------
+
+function setReply(r) {
+  state.reply = r;
+  ui.replyBar.hidden = !r;
+  ui.replyText.textContent = r ? `Replying to: ${r.preview}` : '';
+  if (r) ui.input.focus();
+}
+ui.replyCancel.addEventListener('click', () => setReply(null));
+
+const QUICK_EMOJI = ['👍', '❤️', '😂', '👀', '🙏'];
+
+function closeActions() { ui.actions.hidden = true; ui.actions.textContent = ''; }
+
+// Right-click a message for its actions. Nothing appears on hover.
+function openActions(el, x, y) {
+  closeActions();
+  const id = el.dataset.id;
+  const text = el.dataset.text || '';
+  const sent = id && !el.classList.contains('pending') && !el.classList.contains('failed');
+  if (sent) {
+    const row = document.createElement('div');
+    row.className = 'actions-emoji';
+    for (const e of QUICK_EMOJI) {
+      const b = document.createElement('button');
+      b.textContent = e;
+      b.setAttribute('aria-label', `React with ${e}`);
+      b.onclick = async () => {
+        closeActions();
+        const before = el.dataset.myReaction || '';
+        setReactions(el, { reaction: el.dataset.reaction, myReaction: e });
+        try { await React(id, e); } catch (err) {
+          setReactions(el, { reaction: el.dataset.reaction, myReaction: before });
+          composerError(`Could not react: ${errText(err)}`);
+        }
+      };
+      row.appendChild(b);
+    }
+    ui.actions.appendChild(row);
+  }
+  const item = (label, fn) => {
+    const b = document.createElement('button');
+    b.className = 'menu-item';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = label;
+    b.onclick = () => { closeActions(); fn(); };
+    ui.actions.appendChild(b);
+  };
+  if (sent) item('Reply', () => setReply({ id, preview: (text || 'Attachment').replace(/\s+/g, ' ').slice(0, 120) }));
+  if (text) item('Copy', () => navigator.clipboard.writeText(text).catch(() => {}));
+  if (!ui.actions.childElementCount) return;
+  ui.actions.hidden = false;
+  const r = ui.actions.getBoundingClientRect();
+  ui.actions.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
+  ui.actions.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
+}
+
+ui.messages.addEventListener('contextmenu', (e) => {
+  const el = e.target.closest('.turn');
+  if (!el || getSelection()?.toString()) return; // keep the normal menu for selected text
+  e.preventDefault();
+  openActions(el, e.clientX, e.clientY);
+});
+document.addEventListener('click', (e) => { if (!ui.actions.contains(e.target)) closeActions(); });
+ui.log.addEventListener('scroll', closeActions, { passive: true });
+
+// ---- topics: how Instinct files the conversation, with search ---------------------
+
+function ago(ms) {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'now';
+  if (m < 60) return `${m}m`;
+  if (m < 1440) return `${Math.round(m / 60)}h`;
+  return new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' });
+}
+
+let topicSeq = 0;
+async function loadTopics(query = '') {
+  const seq = ++topicSeq;
+  ui.topicsBack.hidden = true;
+  ui.topicsTitle.hidden = true;
+  ui.topicsSearch.hidden = false;
+  try {
+    const list = await Topics(query);
+    if (seq !== topicSeq) return;
+    ui.topicsBody.textContent = '';
+    if (!list?.length) {
+      const n = document.createElement('div');
+      n.className = 'topics-empty';
+      n.textContent = query ? `Nothing matches "${query}".` : 'No topics yet. Instinct names them as you talk.';
+      ui.topicsBody.appendChild(n);
+      return;
+    }
+    for (const t of list) {
+      const b = document.createElement('button');
+      b.className = 'topic-row';
+      const head = document.createElement('span'); head.className = 'topic-row-head';
+      const title = document.createElement('span'); title.className = 'topic-row-title'; title.textContent = t.title || 'Untitled';
+      const when = document.createElement('span'); when.className = 'topic-row-when'; when.textContent = t.at ? ago(t.at) : '';
+      head.append(title, when);
+      const prev = document.createElement('span'); prev.className = 'topic-row-preview';
+      prev.textContent = t.preview || '';
+      const count = document.createElement('span'); count.className = 'topic-row-count';
+      count.textContent = t.replies === 1 ? '1 reply' : `${t.replies || 0} replies`;
+      b.append(head, prev, count);
+      b.onclick = () => openTopic(t);
+      ui.topicsBody.appendChild(b);
+    }
+  } catch (e) {
+    if (seq !== topicSeq) return;
+    ui.topicsBody.textContent = '';
+    const n = document.createElement('div');
+    n.className = 'topics-empty';
+    n.textContent = `Could not load topics: ${errText(e)}`;
+    ui.topicsBody.appendChild(n);
+  }
+}
+
+async function openTopic(t) {
+  if (!t?.id) return;
+  const seq = ++topicSeq;
+  ui.topics.hidden = false;
+  ui.topicsBack.hidden = false;
+  ui.topicsSearch.hidden = true;
+  ui.topicsTitle.hidden = false;
+  ui.topicsTitle.textContent = t.title || 'Topic';
+  ui.topicsBody.textContent = '';
+  try {
+    const msgs = await TopicMessages(t.id);
+    if (seq !== topicSeq) return;
+    const wrap = document.createElement('div');
+    wrap.className = 'topic-thread';
+    let last = '';
+    for (const m of msgs || []) {
+      const day = m.at ? dayLabel(m.at) : last;
+      if (day && day !== last) { wrap.appendChild(dayDivider(day)); last = day; }
+      const el = buildBubble({ ...m, thread: '' });
+      if (el) wrap.appendChild(el);
+    }
+    if (!wrap.childElementCount) { wrap.className = 'topics-empty'; wrap.textContent = 'Nothing in this topic.'; }
+    ui.topicsBody.appendChild(wrap);
+  } catch (e) {
+    if (seq !== topicSeq) return;
+    const n = document.createElement('div');
+    n.className = 'topics-empty';
+    n.textContent = `Could not open this topic: ${errText(e)}`;
+    ui.topicsBody.appendChild(n);
+  }
+}
+
+function openTopics() {
+  ui.topics.hidden = false;
+  ui.topicsSearch.value = '';
+  loadTopics('');
+  ui.topicsSearch.focus();
+}
+function closeTopics() { topicSeq++; ui.topics.hidden = true; ui.topicsBody.textContent = ''; }
+
+ui.topicsBtn.addEventListener('click', () => (ui.topics.hidden ? openTopics() : closeTopics()));
+ui.topicsClose.addEventListener('click', closeTopics);
+ui.topicsBack.addEventListener('click', () => loadTopics(ui.topicsSearch.value.trim()));
+let topicTimer = null;
+ui.topicsSearch.addEventListener('input', () => {
+  clearTimeout(topicTimer);
+  topicTimer = setTimeout(() => loadTopics(ui.topicsSearch.value.trim()), 250);
+});
 
 // ---- attachments ----------------------------------------------------------------
 
@@ -701,7 +996,10 @@ ui.menuBtn.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => { if (!ui.menu.contains(e.target)) closeMenu(); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
+  if (!ui.actions.hidden) { closeActions(); return; }
   if (!ui.menu.hidden) { closeMenu(); return; }
+  if (!ui.topics.hidden) { closeTopics(); return; }
+  if (state.reply) { setReply(null); return; }
   // Docked, Escape puts the panel away; the hotkey or menu-bar icon brings it back.
   if (state.layout !== 'window' && ui.gate.hidden) HideWindow();
 });
@@ -835,6 +1133,15 @@ EventsOn('instinct:activity', (a) => {
   state.activity[kind] = until;
   if (!a.active && kind === 'run') { state.awaitingUntil = 0; state.activity.step = 0; }
   refreshTyping();
+});
+EventsOn('instinct:patches', (list) => {
+  for (const p of list || []) {
+    const el = ui.messages.querySelector(`[data-id="${CSS.escape(p.id)}"]`);
+    if (!el || !el.classList.contains('turn')) continue;
+    if (p.readAt) el.dataset.readAt = String(p.readAt);
+    setReactions(el, p);
+  }
+  refreshRead();
 });
 EventsOn('menu:reconnect', () => { if (ui.gate.hidden) reconnect(); });
 EventsOn('menu:signout', () => { if (ui.gate.hidden) signOut(); });

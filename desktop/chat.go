@@ -3,9 +3,12 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,16 +32,18 @@ type emitter interface {
 	status(Status)
 	messages(msgs []UIMessage)
 	activity(Activity)
+	patches([]UIPatch)
 }
 
 // conn is one signed-in connection: a chat, its event stream, and what has
 // been shown. Every field it needs is owned here, so a reconnect builds a new
 // conn instead of mutating a live one.
 type conn struct {
-	api    *apiClient
-	chatID string
-	user   string
-	ui     emitter
+	api     *apiClient
+	chatID  string
+	user    string
+	working bool // Instinct was mid-reply when we connected
+	ui      emitter
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -77,15 +82,22 @@ func (c *conn) authenticate() error {
 	}
 	c.user = d.AuthSession.User.Name
 	var ch struct {
-		Chat struct{ ID string } `json:"getOrCreatePersistentChat"`
+		Chat struct {
+			ID      string          `json:"id"`
+			Pending json.RawMessage `json:"pendingTurnStartedAt"`
+		} `json:"getOrCreatePersistentChat"`
 	}
-	if err := c.api.gql(c.ctx, `mutation { getOrCreatePersistentChat(source: APP) { id } }`, nil, &ch); err != nil {
+	if err := c.api.gql(c.ctx, `mutation { getOrCreatePersistentChat(source: APP) { id pendingTurnStartedAt } }`, nil, &ch); err != nil {
 		return err
 	}
 	if ch.Chat.ID == "" {
 		return errors.New("Instinct didn't return a chat")
 	}
 	c.chatID = ch.Chat.ID
+	// A reply already under way when we connect (started in the last few minutes).
+	if at := parseTime(ch.Chat.Pending); at > 0 && time.Since(time.UnixMilli(at)) < 5*time.Minute {
+		c.working = true
+	}
 	return nil
 }
 
@@ -171,7 +183,9 @@ func (c *conn) syncWorker() {
 					// Try again shortly; the stream may not have anything new to say.
 					time.AfterFunc(3*time.Second, c.requestSync)
 				}
+				continue
 			}
+			c.refreshMeta()
 		}
 	}
 }
@@ -231,6 +245,50 @@ func (c *conn) catchUp() error {
 	return nil
 }
 
+// refreshMeta re-reads what can change on messages already shown (reactions,
+// read state) for the most recent ones. Best effort: a failure just means the
+// next sync tries again.
+func (c *conn) refreshMeta() {
+	const q = `query ($chatId: ID!, $limit: Int) {
+		chatHistory(chatId: $chatId, source: APP, limit: $limit) {
+			events { id message { readAt reactions { user instinct } } }
+		}
+	}`
+	var d struct {
+		H struct {
+			Events []struct {
+				ID      string `json:"id"`
+				Message *struct {
+					ReadAt    json.RawMessage `json:"readAt"`
+					Reactions *struct {
+						User     string `json:"user"`
+						Instinct string `json:"instinct"`
+					} `json:"reactions"`
+				} `json:"message"`
+			} `json:"events"`
+		} `json:"chatHistory"`
+	}
+	if err := c.api.gql(c.ctx, q, map[string]any{"chatId": c.chatID, "limit": 30}, &d); err != nil {
+		return
+	}
+	var out []UIPatch
+	for _, e := range d.H.Events {
+		if e.Message == nil {
+			continue
+		}
+		p := UIPatch{ID: e.ID, ReadAt: parseTime(e.Message.ReadAt)}
+		if r := e.Message.Reactions; r != nil {
+			p.Reaction, p.MyReaction = r.Instinct, r.User
+		}
+		if p.ReadAt != 0 || p.Reaction != "" || p.MyReaction != "" {
+			out = append(out, p)
+		}
+	}
+	if len(out) > 0 {
+		c.ui.patches(out)
+	}
+}
+
 func (c *conn) expire() {
 	if c.ctx.Err() != nil {
 		return
@@ -242,14 +300,27 @@ func (c *conn) expire() {
 // ---- sending -------------------------------------------------------------------
 
 func (c *conn) send(text, clientID string, uploadIDs ...string) error {
+	extra := map[string]any{}
+	if len(uploadIDs) > 0 {
+		extra["uploadIds"] = uploadIDs
+	}
+	return c.sendWith(text, clientID, extra)
+}
+
+// sendWith posts a message with extra input fields: uploadIds, replyToEventId
+// (answer one message in particular) or reaction (an emoji on a message).
+func (c *conn) sendWith(text, clientID string, extra map[string]any) error {
 	q := `mutation ($input: SendPersistentChatMessageInput!) {
 		sendPersistentChatMessage(input: $input) { chatId }
 	}`
 	v := map[string]any{"input": map[string]any{
 		"source": "APP", "message": text, "draftEdits": []any{}, "clientMessageId": clientID,
 	}}
-	if len(uploadIDs) > 0 {
-		v["input"].(map[string]any)["uploadIds"] = uploadIDs
+	for k, val := range extra {
+		v["input"].(map[string]any)[k] = val
+	}
+	if extra["reaction"] != nil { // the API refuses a client id on a reaction
+		delete(v["input"].(map[string]any), "clientMessageId")
 	}
 	var d struct {
 		R *struct{ ChatID string } `json:"sendPersistentChatMessage"`
@@ -264,6 +335,73 @@ func (c *conn) send(text, clientID string, uploadIDs ...string) error {
 		return errors.New("Instinct didn't accept the message")
 	}
 	return nil
+}
+
+// UITopic is one of the topics Instinct files the conversation under.
+type UITopic struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Icon    string `json:"icon,omitempty"`
+	Preview string `json:"preview,omitempty"`
+	Replies int    `json:"replies"`
+	At      int64  `json:"at"` // last activity, unix ms
+}
+
+// topics lists the conversation's topics, newest first, or searches them.
+func (c *conn) topics(query string) ([]UITopic, error) {
+	const fields = `threads { id title icon preview replyCount lastActivityAt }`
+	q := `query ($chatId: ID!) { r: chatThreads(chatId: $chatId, limit: 50) { ` + fields + ` } }`
+	vars := map[string]any{"chatId": c.chatID}
+	if query = strings.TrimSpace(query); query != "" {
+		q = `query ($chatId: ID!, $query: String!) { r: chatThreadSearch(chatId: $chatId, query: $query, limit: 30) { ` + fields + ` } }`
+		vars["query"] = query
+	}
+	var d struct {
+		R struct {
+			Threads []struct {
+				ID, Title, Icon, Preview string
+				ReplyCount               int             `json:"replyCount"`
+				LastActivityAt           json.RawMessage `json:"lastActivityAt"`
+			} `json:"threads"`
+		} `json:"r"`
+	}
+	if err := c.api.gql(c.ctx, q, vars, &d); err != nil {
+		if errors.Is(err, ErrAuth) {
+			c.expire()
+		}
+		return nil, err
+	}
+	out := make([]UITopic, 0, len(d.R.Threads))
+	for _, t := range d.R.Threads {
+		out = append(out, UITopic{ID: t.ID, Title: t.Title, Icon: t.Icon, Preview: t.Preview, Replies: t.ReplyCount, At: parseTime(t.LastActivityAt)})
+	}
+	return out, nil
+}
+
+// topicMessages returns the messages filed under one topic, oldest first.
+func (c *conn) topicMessages(id string) ([]UIMessage, error) {
+	q := `query ($chatId: ID!, $threadId: ID!) {
+		chatThread(chatId: $chatId, threadId: $threadId, limit: 100) { events {` + historyEventFields + ` } }
+	}`
+	var d struct {
+		T struct {
+			Events []historyEvent `json:"events"`
+		} `json:"chatThread"`
+	}
+	if err := c.api.gql(c.ctx, q, map[string]any{"chatId": c.chatID, "threadId": id}, &d); err != nil {
+		if errors.Is(err, ErrAuth) {
+			c.expire()
+		}
+		return nil, err
+	}
+	out := []UIMessage{}
+	for _, e := range d.T.Events {
+		if m, ok := toUIMessage(e); ok {
+			out = append(out, m)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
 }
 
 // ---- event stream --------------------------------------------------------------

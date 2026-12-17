@@ -53,8 +53,25 @@ void instinctSetupTray(void) {
 		if (instinctItem != nil) return;
 		instinctTarget = [InstinctTrayTarget new];
 		instinctItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
-		NSImage *img = [NSImage imageWithSystemSymbolName:@"sparkle" accessibilityDescription:@"Instinct"];
-		if (img == nil) img = [NSImage imageWithSystemSymbolName:@"bubble.left.fill" accessibilityDescription:@"Instinct"];
+		// The app's mark, drawn small: two orbits, a sun and two worlds.
+		NSImage *img = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:YES drawingHandler:^BOOL(NSRect r) {
+			[[NSColor blackColor] set];
+			void (^ring)(CGFloat) = ^(CGFloat rad) {
+				NSBezierPath *p = [NSBezierPath bezierPathWithOvalInRect:NSMakeRect(9 - rad, 9 - rad, rad * 2, rad * 2)];
+				p.lineWidth = 1.1;
+				[p stroke];
+			};
+			void (^dot)(CGFloat, CGFloat, CGFloat) = ^(CGFloat x, CGFloat y, CGFloat rad) {
+				[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x - rad, y - rad, rad * 2, rad * 2)] fill];
+			};
+			ring(4.2);
+			ring(7.3);
+			dot(9, 9, 1.7);
+			dot(13.0, 10.4, 1.5);
+			dot(3.1, 4.8, 1.7);
+			return YES;
+		}];
+		img.accessibilityDescription = @"Instinct";
 		if (img != nil) {
 			[img setTemplate:YES];
 			instinctItem.button.image = img;

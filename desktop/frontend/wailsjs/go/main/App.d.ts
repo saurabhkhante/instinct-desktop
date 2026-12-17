@@ -14,14 +14,22 @@ export function LoadOlder():Promise<main.Older>;
 
 export function Notify(arg1:string,arg2:string):Promise<void>;
 
+export function React(arg1:string,arg2:string):Promise<void>;
+
 export function Resume():Promise<main.Connected>;
 
 export function Send(arg1:string,arg2:string):Promise<void>;
 
 export function SendFiles(arg1:string,arg2:string,arg3:Array<main.OutgoingFile>):Promise<void>;
 
+export function SendReply(arg1:string,arg2:string,arg3:string,arg4:Array<main.OutgoingFile>):Promise<void>;
+
 export function SetLayout(arg1:string):Promise<string>;
 
 export function SetNotifications(arg1:boolean):Promise<void>;
 
 export function SignOut():Promise<void>;
+
+export function TopicMessages(arg1:string):Promise<Array<main.UIMessage>>;
+
+export function Topics(arg1:string):Promise<Array<main.UITopic>>;

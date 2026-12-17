@@ -10,7 +10,11 @@
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <symbol id="spark" viewBox="0 0 24 24">
-        <path d="M12 2C12.8 8 16 11.2 22 12 16 12.8 12.8 16 12 22 11.2 16 8 12.8 2 12 8 11.2 11.2 8 12 2z"/>
+        <circle cx="12" cy="12" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/>
+        <circle cx="12" cy="12" r="9.7" fill="none" stroke="currentColor" stroke-width="1.3"/>
+        <circle cx="12" cy="12" r="2.2" fill="currentColor"/>
+        <circle cx="17.3" cy="13.9" r="1.8" fill="currentColor"/>
+        <circle cx="4.1" cy="6.4" r="2.1" fill="currentColor"/>
     </symbol>
 </svg>
 <div id="app">
@@ -20,6 +24,9 @@
             <div class="title" id="title">Instinct</div>
             <div class="subtitle" id="subtitle"></div>
         </div>
+        <button class="icon-btn" id="topicsBtn" aria-label="Topics and search" title="Topics and search" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13 13l3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
         <div class="menu-wrap" id="menuWrap" hidden>
             <button class="icon-btn" id="menuBtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">
                 <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></svg>
@@ -61,6 +68,20 @@
     </main>
 
     <button id="jump" class="jump" hidden>New messages</button>
+    <aside id="topics" class="topics" hidden aria-label="Topics">
+        <div class="topics-head">
+            <button class="icon-btn" id="topicsBack" aria-label="Back to topics" hidden>
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4.5 6.5 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <input id="topicsSearch" type="search" placeholder="Search topics" autocomplete="off" aria-label="Search topics"/>
+            <div class="topics-title" id="topicsTitle" hidden></div>
+            <button class="icon-btn" id="topicsClose" aria-label="Close">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            </button>
+        </div>
+        <div class="topics-body" id="topicsBody"></div>
+    </aside>
+    <div id="actions" class="actions" role="menu" hidden></div>
 
     <div id="drop" class="drop" hidden><div>Drop to attach</div></div>
 
@@ -90,6 +111,10 @@
 
     <footer id="composer" hidden>
         <div class="composer-card">
+            <div id="replyBar" class="replybar" hidden>
+                <span class="replybar-text" id="replyText"></span>
+                <button class="chip-x" id="replyCancel" aria-label="Cancel reply">×</button>
+            </div>
             <div id="tray" class="tray" hidden></div>
             <div class="composer-row">
                 <button class="attach" id="attach" aria-label="Attach files" title="Attach files">

@@ -73,7 +73,7 @@ button { font: inherit; color: inherit; }
   background: var(--sunk); color: var(--ink-3);
   transition: background .3s, color .3s;
 }
-.mark svg { width: 14px; height: 14px; fill: currentColor; }
+.mark svg { width: 20px; height: 20px; }
 .mark.on { background: var(--mine); color: var(--on-mine); }
 .mark.wait { color: var(--wait); }
 .mark.wait svg { animation: breathe 1.4s infinite ease-in-out; }
@@ -175,7 +175,6 @@ button { font: inherit; color: inherit; }
   color: var(--ink-3); transition: color .12s, background .12s;
 }
 .copy svg { width: 14px; height: 14px; }
-.copy:hover { color: var(--ink); background: var(--sunk); }
 /* bubbles in a run tuck together; only the last keeps its tail */
 .turn.me:has(+ .turn.me) .bubble { border-bottom-right-radius: 20px; }
 .turn.bot:has(+ .turn.bot) .md { border-bottom-left-radius: 20px; }
@@ -188,13 +187,11 @@ button { font: inherit; color: inherit; }
 }
 /* the time shows once per run of messages, under the last one */
 .turn.me:has(+ .turn.me) .meta, .turn.bot:has(+ .turn.bot) .meta { display: none; }
-.turn.me:has(+ .turn.me):hover .meta, .turn.bot:has(+ .turn.bot):hover .meta,
 .turn.pending .meta, .turn.failed .meta, .turn.me.read:has(+ .turn.me) .meta { display: flex; }
 .meta { gap: 5px; }
 .readtag { font-weight: 650; color: var(--ink-2); }
 .turn.failed .meta { color: var(--err); }
 .meta button { background: none; border: none; padding: 0; cursor: pointer; color: inherit; font-size: inherit; }
-.meta button:hover { color: var(--ink); text-decoration: underline; }
 
 /* things Instinct did along the way */
 .step {
@@ -231,15 +228,30 @@ button { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 12px; max-width: 420px;
   padding: 10px 14px; border-radius: 14px; border: 1px solid var(--line); background: var(--raised);
   text-decoration: none !important; color: var(--ink) !important;
-  transition: box-shadow .15s, transform .15s;
 }
-.linkcard:hover { box-shadow: var(--shadow); transform: translateY(-1px); }
 .linkcard-glyph {
   width: 32px; height: 32px; border-radius: 9px; flex: none; display: grid; place-items: center;
   background: var(--sunk); font: 600 15px var(--display); color: var(--ink-2);
 }
 .linkcard-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
 .linkcard-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.linkcard-glyph svg { width: 18px; height: 18px; }
+.linkcard.tall { flex-direction: column; align-items: stretch; gap: 0; padding: 0; overflow: hidden; max-width: 340px; border-radius: 18px; }
+.linkcard.tall img { width: 100%; aspect-ratio: 1.9; object-fit: cover; display: block; background: var(--sunk); }
+.linkcard.tall .linkcard-text { padding: 10px 14px 12px; }
+.turn.bot > .linkcard { margin-top: 6px; }
+.turn.bot > .linkcard:first-child { margin-top: 0; }
+
+/* an emoji reaction pinned to the corner of the bubble it answers */
+.bubble, .turn.bot .md, .files { position: relative; }
+.react {
+  position: absolute; top: -14px; height: 26px; min-width: 26px; padding: 0 6px; border-radius: 999px;
+  display: grid; place-items: center; font-size: 14px; line-height: 1; white-space: nowrap;
+  background: var(--raised); box-shadow: 0 0 0 1px var(--line), 0 2px 6px rgb(0 0 0 / .12); color: var(--ink);
+}
+.turn.me .react { left: -12px; }
+.turn.bot .react { right: -12px; }
+.turn.reacted { margin-top: 22px !important; }
 .linkcard-host { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* what Instinct is doing right now */
@@ -247,7 +259,7 @@ button { font: inherit; color: inherit; }
   display: flex; align-items: center; gap: 8px; margin-top: 16px;
   font: italic 400 14.5px var(--display); color: var(--ink-2);
 }
-.activity-mark { width: 14px; height: 14px; fill: var(--live); animation: turn 2.4s infinite cubic-bezier(.6, 0, .4, 1); }
+.activity-mark { width: 15px; height: 15px; color: var(--live); animation: turn 2.4s infinite cubic-bezier(.6, 0, .4, 1); }
 @keyframes turn { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(90deg) scale(.72); } 100% { transform: rotate(180deg) scale(1); } }
 .activity-meta { font: 400 12px var(--text); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 
@@ -264,7 +276,7 @@ button { font: inherit; color: inherit; }
   margin: auto; max-width: 340px; width: 100%; text-align: center;
   display: flex; flex-direction: column; align-items: stretch; gap: 12px;
 }
-.gate-mark { width: 30px; height: 30px; fill: var(--mine); align-self: center; margin-bottom: 4px; }
+.gate-mark { width: 40px; height: 40px; color: var(--mine); align-self: center; margin-bottom: 4px; }
 .gate-title { font: 500 30px/1.12 var(--display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
 .gate-sub { color: var(--ink-2); font-size: 14.5px; margin: 0 0 8px; text-wrap: pretty; }
 .gate-err { color: var(--err); font-size: 13px; min-height: 16px; user-select: text; white-space: pre-wrap; }
@@ -272,8 +284,7 @@ button { font: inherit; color: inherit; }
 .gate-card > .link-btn { color: var(--ink-2); font-size: 13px; align-self: center; }
 .gate-card > .link-btn:hover { color: var(--ink); }
 .primary, .secondary { border: none; border-radius: 999px; padding: 12px; font-size: 15px; font-weight: 600; cursor: pointer; }
-.primary { background: var(--mine); color: var(--on-mine); transition: transform .1s; }
-.primary:hover:not(:disabled) { transform: translateY(-1px); }
+.primary { background: var(--mine); color: var(--on-mine); }
 .secondary { background: transparent; border: 1px solid var(--line); font-size: 14px; padding: 10px; }
 .secondary:hover:not(:disabled) { background: var(--sunk); }
 .primary:disabled, .secondary:disabled { opacity: .55; cursor: default; }
@@ -315,7 +326,6 @@ button { font: inherit; color: inherit; }
 .attach:hover { background: var(--sunk); color: var(--ink); }
 .attach svg, .send svg { width: 18px; height: 18px; }
 .send { background: var(--mine); color: var(--on-mine); }
-.send:hover:not(:disabled) { transform: scale(1.06); }
 .send:active:not(:disabled) { transform: scale(.94); }
 .send:disabled { opacity: .25; cursor: default; }
 .composer-err { color: var(--err); font-size: 12.5px; padding: 2px 12px 6px; user-select: text; }
@@ -373,3 +383,80 @@ button { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---- what a message hangs off: a quoted message, a topic ---- */
+.quote {
+  max-width: 82%; margin-bottom: 4px; padding: 5px 11px; border-radius: 12px;
+  background: var(--sunk); color: var(--ink-2); font-size: 12.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.topic {
+  align-self: center; margin: 4px 0 10px; padding: 0; border: none; background: none; cursor: pointer;
+  font: italic 400 13px var(--display); color: var(--ink-3);
+}
+.turn.topic-start { margin-top: 20px !important; }
+
+/* ---- Instinct asking for a decision, or showing a draft ---- */
+.ask {
+  max-width: 82%; padding: 12px 14px; border-radius: 18px; background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line); user-select: text;
+}
+.ask-label { font-size: 12px; color: var(--ink-3); margin-bottom: 3px; }
+.ask-q { font-weight: 550; }
+.ask-detail { margin-top: 6px; color: var(--ink-2); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask.draft .ask-detail { margin-top: 0; color: var(--ink); }
+.ask-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.ask-option {
+  padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); background: transparent;
+  color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
+}
+
+/* ---- replying to one message ---- */
+.replybar {
+  position: relative; margin: 2px 4px 6px; padding: 6px 34px 6px 11px; border-radius: 12px;
+  background: var(--sunk); color: var(--ink-2); font-size: 12.5px;
+}
+.replybar-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.replybar .chip-x { top: 50%; transform: translateY(-50%); right: 6px; }
+
+/* ---- right-click actions on a message ---- */
+.actions {
+  position: fixed; z-index: 40; min-width: 170px; padding: 6px;
+  background: var(--raised); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
+}
+.actions-emoji { display: flex; gap: 2px; padding: 2px 2px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.actions-emoji button {
+  width: 32px; height: 32px; border: none; background: transparent; border-radius: 9px;
+  font-size: 17px; line-height: 1; cursor: pointer;
+}
+.actions-emoji button:hover, .actions-emoji button:focus-visible { background: var(--sunk); }
+
+/* ---- topics panel ---- */
+#topicsBtn { --wails-draggable: no-drag; }
+.topics {
+  position: absolute; z-index: 15; top: 56px; right: 10px; bottom: 10px;
+  width: min(380px, calc(100% - 20px)); display: flex; flex-direction: column;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.topics-head { display: flex; align-items: center; gap: 6px; padding: 10px 10px 8px; flex: none; }
+.topics-head input {
+  flex: 1; min-width: 0; height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--raised); color: var(--ink); font: inherit; font-size: 13.5px;
+}
+.topics-head input:focus-visible { outline: 2px solid var(--mine); outline-offset: 1px; }
+.topics-title { flex: 1; min-width: 0; font: 500 16px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topics-body { flex: 1; overflow-y: auto; padding: 2px 8px 12px; }
+.topics-empty { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: 13.5px; }
+.topic-row {
+  display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left;
+  padding: 10px 10px; border: none; background: transparent; border-radius: 12px; cursor: pointer; color: var(--ink); font: inherit;
+}
+.topic-row:hover, .topic-row:focus-visible { background: var(--sunk); }
+.topic-row + .topic-row { margin-top: 2px; }
+.topic-row-head { display: flex; align-items: baseline; gap: 8px; }
+.topic-row-title { flex: 1; min-width: 0; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topic-row-when, .topic-row-count { font-size: 12px; color: var(--ink-3); flex: none; }
+.topic-row-preview { font-size: 13px; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topic-thread { display: flex; flex-direction: column; padding: 0 6px; }
+.topic-thread .bubble, .topic-thread .turn.bot .md, .topic-thread .ask, .topic-thread .quote { max-width: 92%; }
