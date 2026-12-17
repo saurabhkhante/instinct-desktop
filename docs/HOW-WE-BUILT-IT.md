@@ -142,6 +142,8 @@ The live feed only says "something changed". The app never trusts it for content
 - Typed prompts are shown from their text, plan and device name, with Approve and
   Don't when no choices are listed. The structured `payloadJson` is not read, and no
   plan or device prompt has been seen live.
-- `sentDraftEdits`, the mark on a message that carried edited drafts.
+- A step can be opened to see what it was asked to do (`toolInvocation.arguments`), and a
+  message sent with edited drafts says so (`sentDraftEdits`). Both are tested with sample
+  data only: the login used for live checks ended before they could be read live.
 - The Windows tray, shortcut and popup compile and pass a launch check, but have not
   been tried by a person on a real Windows machine.

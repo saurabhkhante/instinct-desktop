@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -209,6 +210,9 @@ type historyEvent struct {
 			Lat float64 `json:"lat"`
 			Lng float64 `json:"lng"`
 		} `json:"location"`
+		SentDraftEdits []struct {
+			Label string `json:"label"`
+		} `json:"sentDraftEdits"`
 		AttachmentReactions []struct {
 			AttachmentIndex int    `json:"attachmentIndex"`
 			User            string `json:"user"`
@@ -246,7 +250,8 @@ type historyEvent struct {
 		Message string `json:"message"`
 	} `json:"error"`
 	ToolInvocation *struct {
-		ToolName string `json:"toolName"`
+		ToolName  string          `json:"toolName"`
+		Arguments json.RawMessage `json:"arguments"`
 	} `json:"toolInvocation"`
 	// Instinct asking for a decision, and the answer it got.
 	Interaction *struct {
@@ -281,6 +286,40 @@ type historyEvent struct {
 		Title     string         `json:"title"`
 		Reactions *cardReactions `json:"reactions"`
 	} `json:"connectorCard"`
+}
+
+// toolArgs turns what a step was asked to do into a few readable lines.
+func toolArgs(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil { // sometimes JSON inside a string
+		raw = json.RawMessage(s)
+	}
+	var obj map[string]any
+	if json.Unmarshal(raw, &obj) != nil {
+		return truncate([]byte(strings.TrimSpace(string(raw))), 400)
+	}
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		v := obj[k]
+		text, ok := v.(string)
+		if !ok {
+			j, _ := json.Marshal(v)
+			text = string(j)
+		}
+		if text = strings.TrimSpace(text); text == "" {
+			continue
+		}
+		fmt.Fprintf(&b, "%s: %s\n", k, truncate([]byte(text), 200))
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // cardReactions are the emoji on a draft or a connector card.
@@ -348,6 +387,7 @@ type UIMessage struct {
 	ReplyTo    string   `json:"replyTo,omitempty"`   // preview of the message this answers
 	ReplyToID  string   `json:"replyToId,omitempty"` // that message's id, to jump to it
 	Detail     string   `json:"detail,omitempty"`    // prompt: the longer explanation
+	Note       string   `json:"note,omitempty"`      // a small remark under the bubble
 	Options    []string `json:"options,omitempty"`   // prompt: the choices offered
 }
 
@@ -407,11 +447,12 @@ const historyEventFields = `
 		linkPreview { url title description imageUrl place { name } }
 		threadId threadTitle threadReplyCount replyTo { preview fromAgent eventId attachmentIndex } location { lat lng }
 		attachmentReactions { attachmentIndex user instinct }
+		sentDraftEdits { label }
 		origin { agentDisplayName }
 		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs waveform thumbhash uploadFailureCode }
 	}
 	error { message }
-	toolInvocation { toolName }
+	toolInvocation { toolName arguments }
 	interaction { title body question options actionSummary interactionType targetMode deviceName plan }
 	interactionResponse { approved selected text summary dismissed }
 	draftField { label content userValue reactions { user instinct } }
@@ -421,6 +462,19 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 	m, ok := toUIMessageBase(e)
 	if !ok {
 		return m, false
+	}
+	if e.Message != nil {
+		labels := []string{}
+		for _, d := range e.Message.SentDraftEdits {
+			if l := strings.TrimSpace(d.Label); l != "" {
+				labels = append(labels, l)
+			}
+		}
+		if len(labels) > 0 {
+			m.Note = "Sent with your edits to " + strings.Join(labels, ", ")
+		} else if len(e.Message.SentDraftEdits) > 0 {
+			m.Note = "Sent with your edits"
+		}
 	}
 	if d := e.DraftField; d != nil && d.Reactions != nil {
 		m.Reaction, m.MyReaction = d.Reactions.Instinct, d.Reactions.User
@@ -566,6 +620,7 @@ func toUIMessageBase(e historyEvent) (UIMessage, bool) {
 		return m, true
 	case e.ToolInvocation != nil && e.ToolInvocation.ToolName != "":
 		m.Kind, m.Content = "tool", e.ToolInvocation.ToolName
+		m.Detail = toolArgs(e.ToolInvocation.Arguments)
 		return m, true
 	}
 	return m, false

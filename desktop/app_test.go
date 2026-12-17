@@ -868,3 +868,16 @@ func TestPlanPrompt(t *testing.T) {
 		t.Errorf("plan prompt: %+v", m)
 	}
 }
+
+func TestStepDetailAndDraftNote(t *testing.T) {
+	var e historyEvent
+	_ = json.Unmarshal([]byte(`{"id":"t1","toolInvocation":{"toolName":"web_search","arguments":"{\"query\":\"jazz bengaluru\",\"n\":3}"}}`), &e)
+	if m, ok := toUIMessage(e); !ok || m.Detail != "n: 3\nquery: jazz bengaluru" {
+		t.Errorf("step detail: %q", m.Detail)
+	}
+	e = historyEvent{}
+	_ = json.Unmarshal([]byte(`{"id":"m1","message":{"role":"user","content":"send it","sentDraftEdits":[{"label":"Email to Dana"}]}}`), &e)
+	if m, ok := toUIMessage(e); !ok || m.Note != "Sent with your edits to Email to Dana" {
+		t.Errorf("draft note: %q", m.Note)
+	}
+}

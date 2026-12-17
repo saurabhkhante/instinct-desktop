@@ -416,6 +416,13 @@ function decorate(el, m) {
   if (m.threadId) el.dataset.threadId = m.threadId;
   if (m.thread) el.dataset.thread = m.thread;
   if (m.content) el.dataset.text = m.content.slice(0, 4000);
+  if (m.note) {
+    const n = document.createElement('div');
+    n.className = 'turn-note';
+    n.textContent = m.note;
+    const meta = el.querySelector(':scope > .meta');
+    if (meta) meta.before(n); else el.appendChild(n);
+  }
   if (m.replyTo) {
     const q = document.createElement(m.replyToId ? 'button' : 'div');
     q.className = 'quote';
@@ -563,6 +570,20 @@ function buildBubble(m) {
       el.className = 'step';
       el.textContent = stepLabel(m.content);
       if (m.at) el.title = new Date(m.at).toLocaleString();
+      // Click a step to see what it was asked to do.
+      if (m.detail) {
+        el.classList.add('has-detail');
+        el.setAttribute('role', 'button');
+        el.tabIndex = 0;
+        const d = document.createElement('div');
+        d.className = 'step-detail';
+        d.textContent = m.detail;
+        d.hidden = true;
+        el.appendChild(d);
+        const toggle = () => { d.hidden = !d.hidden; };
+        el.addEventListener('click', toggle);
+        el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+      }
       break;
     case 'prompt': {
       // Instinct asking for a decision. Choosing an option writes it in the message box.

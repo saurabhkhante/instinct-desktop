@@ -103,6 +103,7 @@ export namespace main {
 	    replyTo?: string;
 	    replyToId?: string;
 	    detail?: string;
+	    note?: string;
 	    options?: string[];
 	
 	    static createFrom(source: any = {}) {
@@ -129,6 +130,7 @@ export namespace main {
 	        this.replyTo = source["replyTo"];
 	        this.replyToId = source["replyToId"];
 	        this.detail = source["detail"];
+	        this.note = source["note"];
 	        this.options = source["options"];
 	    }
 	
