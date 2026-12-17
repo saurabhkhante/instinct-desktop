@@ -1,0 +1,91 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  WAILS_VERSION: v2.17.3
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: macos
+          - os: windows-latest
+            target: windows
+          - os: ubuntu-24.04
+            target: linux
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Version from tag
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          python3 - "$V" <<'PY'
+          import json, sys
+          w = json.load(open("wails.json"))
+          w["info"]["productVersion"] = sys.argv[1]
+          json.dump(w, open("wails.json", "w"), indent=2, ensure_ascii=False)
+          PY
+      - name: Install Wails
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@$WAILS_VERSION
+      - name: Linux dependencies
+        if: matrix.target == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build macOS
+        if: matrix.target == 'macos'
+        run: |
+          WAILS="$(go env GOPATH)/bin/wails" scripts/release-macos.sh
+          mkdir -p ../dist && cp build/bin/*.dmg ../dist/
+      - name: Build Windows
+        if: matrix.target == 'windows'
+        run: |
+          "$(go env GOPATH)/bin/wails" build -clean -platform windows/amd64 -nsis -trimpath -ldflags "-s -w -X main.Version=$VERSION"
+          mkdir -p ../dist
+          cp build/bin/*installer.exe "../dist/Instinct-Desktop-$VERSION-windows-installer.exe"
+          (cd build/bin && 7z a "../../../dist/Instinct-Desktop-$VERSION-windows-portable.zip" "Instinct Desktop.exe")
+      - name: Build Linux
+        if: matrix.target == 'linux'
+        run: |
+          "$(go env GOPATH)/bin/wails" build -clean -platform linux/amd64 -tags webkit2_41 -trimpath -ldflags "-s -w -X main.Version=$VERSION"
+          mkdir -p ../dist
+          tar -C build/bin -czf "../dist/Instinct-Desktop-$VERSION-linux-amd64.tar.gz" "Instinct Desktop"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          draft: true
+          generate_release_notes: true
+          files: dist/*
