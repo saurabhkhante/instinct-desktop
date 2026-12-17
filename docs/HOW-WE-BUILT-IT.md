@@ -136,11 +136,12 @@ The live feed only says "something changed". The app never trusts it for content
 - What a failed send looks like. The app stops the status line and refetches on
   `chat_send_refused`, `chat_send_exhausted`, `desktop_chat_failed` and
   `desktop_chat_no_response`, but none of these has been seen live.
-- Things the phone reads that this app does not show yet, from a second audit of the
-  phone app's requests: opening, publishing or deleting a hosted file (only the list is
-  shown); typed prompts such as plan or device approval (`interaction.payloadJson`,
-  `chat.pendingInteractionId`); more than the first 50 topics, 100 thread messages
-  or first page of files; `sentDraftEdits`; Instinct's phone and email contact card
-  (`agentContact`).
+- Publishing, sharing or deleting a file Instinct made. The app lists files and opens
+  them; changing them is left to the phone, because those requests change your account
+  and their inputs are not known.
+- Typed prompts are shown from their text, plan and device name, with Approve and
+  Don't when no choices are listed. The structured `payloadJson` is not read, and no
+  plan or device prompt has been seen live.
+- `sentDraftEdits`, the mark on a message that carried edited drafts.
 - The Windows tray, shortcut and popup compile and pass a launch check, but have not
   been tried by a person on a real Windows machine.

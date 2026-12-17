@@ -859,3 +859,12 @@ func TestCardReactionsAndFailedUpload(t *testing.T) {
 		t.Errorf("failed upload: %+v", m.Files)
 	}
 }
+
+func TestPlanPrompt(t *testing.T) {
+	var e historyEvent
+	_ = json.Unmarshal([]byte(`{"id":"i1","interaction":{"title":"Approve plan","question":"Run this on your Mac?","interactionType":"plan_approval","deviceName":"Work Mac","plan":"1. Open Mail\n2. Send the draft"}}`), &e)
+	m, ok := toUIMessage(e)
+	if !ok || !strings.Contains(m.Detail, "Send the draft") || !strings.Contains(m.Who, "Work Mac") || len(m.Options) != 2 {
+		t.Errorf("plan prompt: %+v", m)
+	}
+}

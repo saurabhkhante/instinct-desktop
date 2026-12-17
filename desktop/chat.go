@@ -469,31 +469,44 @@ type UITopic struct {
 
 // topics lists the conversation's topics, newest first, or searches them.
 func (c *conn) topics(query string) ([]UITopic, error) {
-	const fields = `threads { id title icon preview replyCount lastActivityAt }`
-	q := `query ($chatId: ID!) { r: chatThreads(chatId: $chatId, limit: 50) { ` + fields + ` } }`
+	const fields = `threads { id title icon preview replyCount lastActivityAt } cursor`
+	q := `query ($chatId: ID!, $cursor: String) { r: chatThreads(chatId: $chatId, limit: 50, cursor: $cursor) { ` + fields + ` } }`
 	vars := map[string]any{"chatId": c.chatID}
+	paged := true
 	if query = strings.TrimSpace(query); query != "" {
-		q = `query ($chatId: ID!, $query: String!) { r: chatThreadSearch(chatId: $chatId, query: $query, limit: 30) { ` + fields + ` } }`
+		q = `query ($chatId: ID!, $query: String!) { r: chatThreadSearch(chatId: $chatId, query: $query, limit: 30) { threads { id title icon preview replyCount lastActivityAt } } }`
 		vars["query"] = query
+		paged = false
 	}
-	var d struct {
-		R struct {
-			Threads []struct {
-				ID, Title, Icon, Preview string
-				ReplyCount               int             `json:"replyCount"`
-				LastActivityAt           json.RawMessage `json:"lastActivityAt"`
-			} `json:"threads"`
-		} `json:"r"`
-	}
-	if err := c.api.gql(c.ctx, q, vars, &d); err != nil {
-		if errors.Is(err, ErrAuth) {
-			c.expire()
+	out := []UITopic{}
+	// Every topic, a page at a time, up to a generous cap.
+	for page := 0; page < 8; page++ {
+		var d struct {
+			R struct {
+				Threads []struct {
+					ID, Title, Icon, Preview string
+					ReplyCount               int             `json:"replyCount"`
+					LastActivityAt           json.RawMessage `json:"lastActivityAt"`
+				} `json:"threads"`
+				Cursor string `json:"cursor"`
+			} `json:"r"`
 		}
-		return nil, err
-	}
-	out := make([]UITopic, 0, len(d.R.Threads))
-	for _, t := range d.R.Threads {
-		out = append(out, UITopic{ID: t.ID, Title: t.Title, Icon: t.Icon, Preview: t.Preview, Replies: t.ReplyCount, At: parseTime(t.LastActivityAt)})
+		if err := c.api.gql(c.ctx, q, vars, &d); err != nil {
+			if errors.Is(err, ErrAuth) {
+				c.expire()
+			}
+			if page > 0 {
+				break // keep what we have
+			}
+			return nil, err
+		}
+		for _, t := range d.R.Threads {
+			out = append(out, UITopic{ID: t.ID, Title: t.Title, Icon: t.Icon, Preview: t.Preview, Replies: t.ReplyCount, At: parseTime(t.LastActivityAt)})
+		}
+		if !paged || d.R.Cursor == "" || len(d.R.Threads) == 0 {
+			break
+		}
+		vars["cursor"] = d.R.Cursor
 	}
 	return out, nil
 }
@@ -527,13 +540,32 @@ type UIHostedFile struct {
 
 // hostedFiles lists the files Instinct has made, newest first, or searches them.
 func (c *conn) hostedFiles(query string) ([]UIHostedFile, error) {
-	q := `query ($first: Int!, $query: String) {
-		myHostedFiles(first: $first, query: $query) { files { fileId title url updatedAt } }
+	q := `query ($first: Int!, $query: String, $after: String) {
+		myHostedFiles(first: $first, query: $query, after: $after) { files { fileId title url updatedAt } cursor }
 	}`
 	vars := map[string]any{"first": 30}
 	if query = strings.TrimSpace(query); query != "" {
 		vars["query"] = query
 	}
+	all := []UIHostedFile{}
+	for page := 0; page < 6; page++ {
+		got, next, err := c.hostedFilesPage(q, vars)
+		if err != nil {
+			if page > 0 {
+				break
+			}
+			return nil, err
+		}
+		all = append(all, got...)
+		if next == "" || len(got) == 0 {
+			break
+		}
+		vars["after"] = next
+	}
+	return all, nil
+}
+
+func (c *conn) hostedFilesPage(q string, vars map[string]any) ([]UIHostedFile, string, error) {
 	var d struct {
 		R struct {
 			Files []struct {
@@ -542,13 +574,14 @@ func (c *conn) hostedFiles(query string) ([]UIHostedFile, error) {
 				URL       string          `json:"url"`
 				UpdatedAt json.RawMessage `json:"updatedAt"`
 			} `json:"files"`
+			Cursor string `json:"cursor"`
 		} `json:"myHostedFiles"`
 	}
 	if err := c.api.gql(c.ctx, q, vars, &d); err != nil {
 		if errors.Is(err, ErrAuth) {
 			c.expire()
 		}
-		return nil, err
+		return nil, "", err
 	}
 	out := make([]UIHostedFile, 0, len(d.R.Files))
 	for _, f := range d.R.Files {
@@ -557,30 +590,43 @@ func (c *conn) hostedFiles(query string) ([]UIHostedFile, error) {
 		}
 		out = append(out, UIHostedFile{ID: f.FileID, Title: f.Title, URL: f.URL, At: parseTime(f.UpdatedAt)})
 	}
-	return out, nil
+	return out, d.R.Cursor, nil
 }
 
 // topicMessages returns the messages filed under one topic, oldest first.
 func (c *conn) topicMessages(id string) ([]UIMessage, error) {
-	q := `query ($chatId: ID!, $threadId: ID!) {
-		chatThread(chatId: $chatId, threadId: $threadId, limit: 100) { events {` + historyEventFields + ` } }
+	q := `query ($chatId: ID!, $threadId: ID!, $cursor: String) {
+		chatThread(chatId: $chatId, threadId: $threadId, limit: 100, cursor: $cursor) { cursor events {` + historyEventFields + ` } }
 	}`
-	var d struct {
-		T struct {
-			Events []historyEvent `json:"events"`
-		} `json:"chatThread"`
-	}
-	if err := c.api.gql(c.ctx, q, map[string]any{"chatId": c.chatID, "threadId": id}, &d); err != nil {
-		if errors.Is(err, ErrAuth) {
-			c.expire()
-		}
-		return nil, err
-	}
+	vars := map[string]any{"chatId": c.chatID, "threadId": id}
 	out := []UIMessage{}
-	for _, e := range d.T.Events {
-		if m, ok := toUIMessage(e); ok {
-			out = append(out, m)
+	seen := map[string]bool{}
+	for page := 0; page < 6; page++ {
+		var d struct {
+			T struct {
+				Cursor string         `json:"cursor"`
+				Events []historyEvent `json:"events"`
+			} `json:"chatThread"`
 		}
+		if err := c.api.gql(c.ctx, q, vars, &d); err != nil {
+			if errors.Is(err, ErrAuth) {
+				c.expire()
+			}
+			if page > 0 {
+				break
+			}
+			return nil, err
+		}
+		for _, e := range d.T.Events {
+			if m, ok := toUIMessage(e); ok && !seen[m.ID] {
+				seen[m.ID] = true
+				out = append(out, m)
+			}
+		}
+		if d.T.Cursor == "" || len(d.T.Events) == 0 {
+			break
+		}
+		vars["cursor"] = d.T.Cursor
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil

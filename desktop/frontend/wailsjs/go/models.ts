@@ -188,6 +188,22 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class Contact {
+	    text?: string;
+	    voice?: string;
+	    email?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Contact(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.text = source["text"];
+	        this.voice = source["voice"];
+	        this.email = source["email"];
+	    }
+	}
 	export class Older {
 	    messages: UIMessage[];
 	    hasOlder: boolean;

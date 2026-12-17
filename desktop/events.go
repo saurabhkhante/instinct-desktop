@@ -255,6 +255,10 @@ type historyEvent struct {
 		Question      string          `json:"question"`
 		Options       json.RawMessage `json:"options"`
 		ActionSummary string          `json:"actionSummary"`
+		Type          string          `json:"interactionType"`
+		TargetMode    string          `json:"targetMode"`
+		DeviceName    string          `json:"deviceName"`
+		Plan          string          `json:"plan"`
 	} `json:"interaction"`
 	InteractionResponse *struct {
 		Approved  *bool           `json:"approved"`
@@ -408,7 +412,7 @@ const historyEventFields = `
 	}
 	error { message }
 	toolInvocation { toolName }
-	interaction { title body question options actionSummary }
+	interaction { title body question options actionSummary interactionType targetMode deviceName plan }
 	interactionResponse { approved selected text summary dismissed }
 	draftField { label content userValue reactions { user instinct } }
 	connectorCard { kind connector title reactions { user instinct } }`
@@ -522,6 +526,17 @@ func toUIMessageBase(e historyEvent) (UIMessage, bool) {
 			m.Detail = ""
 		}
 		m.Options = stringList(in.Options)
+		// A plan to approve, and the device it would run on, are part of the ask.
+		if p := strings.TrimSpace(in.Plan); p != "" && p != m.Detail {
+			m.Detail = strings.TrimSpace(m.Detail + "\n\n" + p)
+		}
+		if d := strings.TrimSpace(in.DeviceName); d != "" {
+			m.Who = strings.TrimSpace(firstNonEmpty(m.Who, "Instinct") + ", on " + d)
+		}
+		// An approval with no listed choices is still a yes or no.
+		if len(m.Options) == 0 && m.Content != "" && (in.Plan != "" || strings.Contains(strings.ToLower(in.Type), "approv")) {
+			m.Options = []string{"Approve", "Don't"}
+		}
 		return m, m.Content != ""
 	case e.InteractionResponse != nil:
 		r := e.InteractionResponse

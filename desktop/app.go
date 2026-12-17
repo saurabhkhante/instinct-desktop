@@ -370,6 +370,35 @@ func (a *App) ReactTo(eventID, emoji string, attachment int) error {
 	return err
 }
 
+// Contact is how to reach Instinct outside the app.
+type Contact struct {
+	Text  string `json:"text,omitempty"`  // number to text
+	Voice string `json:"voice,omitempty"` // number to call, when calls are on
+	Email string `json:"email,omitempty"`
+}
+
+// Contact returns Instinct's own numbers and address for this account.
+func (a *App) Contact() Contact {
+	c, err := a.current()
+	if err != nil {
+		return Contact{}
+	}
+	var d struct {
+		A *struct {
+			Sms, Voice, Email string
+			Calls             bool `json:"voiceCallsEnabled"`
+		} `json:"agentContact"`
+	}
+	if c.api.gql(c.ctx, `query { agentContact { Sms: smsPhoneNumber Voice: voicePhoneNumber Email: email voiceCallsEnabled } }`, nil, &d) != nil || d.A == nil {
+		return Contact{}
+	}
+	out := Contact{Text: d.A.Sms, Email: d.A.Email}
+	if d.A.Calls {
+		out.Voice = d.A.Voice
+	}
+	return out
+}
+
 // UpdateDraft saves an edit to something Instinct drafted and returns the
 // saved text.
 func (a *App) UpdateDraft(eventID, value string) (string, error) {

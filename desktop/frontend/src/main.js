@@ -5,7 +5,7 @@ import './style.css';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
-  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, ReactTo, LinkPreview, SendLocation, Topics, TopicMessages, Files, UpdateDraft, SignOut,
+  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, ReactTo, LinkPreview, SendLocation, Topics, TopicMessages, Files, UpdateDraft, SignOut, Contact,
   SetNotifications, Notify, SetLayout, HideWindow,
 } from '../wailsjs/go/main/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
@@ -16,7 +16,7 @@ const $ = (id) => document.getElementById(id);
 const ui = {
   mark: $('mark'), title: $('title'), subtitle: $('subtitle'),
   menuWrap: $('menuWrap'), menuBtn: $('menuBtn'), menu: $('menu'),
-  notifyRow: $('notifyRow'), notifyToggle: $('notifyToggle'), menuFoot: $('menuFoot'),
+  notifyRow: $('notifyRow'), notifyToggle: $('notifyToggle'), menuFoot: $('menuFoot'), contactNote: $('contactNote'),
   banner: $('banner'), bannerText: $('bannerText'), bannerAction: $('bannerAction'),
   log: $('log'), older: $('older'), messages: $('messages'), empty: $('empty'), jump: $('jump'),
   activity: $('activity'), activityLabel: $('activityLabel'), activityMeta: $('activityMeta'),
@@ -860,6 +860,15 @@ function showChat() {
   ui.menuWrap.hidden = false;
   ui.topicsBtn.hidden = false;
   ui.drawerBtn.hidden = false;
+  // Instinct's own number and address, as the phone app shows them.
+  Contact().then((c) => {
+    const parts = [];
+    if (c?.text) parts.push(c.voice && c.voice !== c.text ? `Text ${c.text}` : `Text${c.voice ? ' or call' : ''} ${c.text}`);
+    if (c?.voice && c.voice !== c.text) parts.push(`Call ${c.voice}`);
+    if (c?.email) parts.push(c.email);
+    ui.contactNote.textContent = parts.length ? `Reach Instinct elsewhere: ${parts.join(', ')}` : '';
+    ui.contactNote.hidden = !parts.length;
+  }).catch(() => {});
   ui.pasteInput.value = '';
 }
 
