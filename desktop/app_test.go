@@ -242,7 +242,11 @@ func (f *fakeInstinct) handler() http.Handler {
 			if in["reaction"] == nil {
 				f.addEvent("user", in["message"].(string), in["clientMessageId"].(string))
 			}
-			reply(map[string]any{"sendPersistentChatMessage": map[string]any{"chatId": "chat-1"}})
+			res := map[string]any{"chatId": "chat-1"}
+			if in["message"] == "while busy" {
+				res["queuedMessage"] = map[string]any{"id": "q1"}
+			}
+			reply(map[string]any{"sendPersistentChatMessage": res})
 		case strings.Contains(q, "chatHistoryChanges"):
 			since, _ := body.Variables["since"].(string)
 			if since != "cc-1" {
@@ -745,5 +749,21 @@ func TestChangesFeedAndDraftEdit(t *testing.T) {
 	_ = json.Unmarshal([]byte(`{"id":"d2","draftField":{"label":"Email","content":"theirs","userValue":"mine"}}`), &e)
 	if m, _ := toUIMessage(e); m.Content != "mine" {
 		t.Errorf("edited draft shows %q", m.Content)
+	}
+}
+
+func TestQueuedSend(t *testing.T) {
+	_, srv := newFake(t)
+	api := testAPI(t, srv, nil)
+	c := newConn(context.Background(), api, &recorder{})
+	defer c.close()
+	if err := c.authenticate(); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := c.sendQueued("while busy", "cid-b", nil); err != nil || !q {
+		t.Errorf("busy send: queued=%v err=%v", q, err)
+	}
+	if q, err := c.sendQueued("normal", "cid-n", nil); err != nil || q {
+		t.Errorf("normal send: queued=%v err=%v", q, err)
 	}
 }

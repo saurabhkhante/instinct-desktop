@@ -310,7 +310,8 @@ func (a *App) Send(text, clientID string) error {
 
 // SendFiles uploads attachments, then posts them with an optional caption.
 func (a *App) SendFiles(text, clientID string, files []OutgoingFile) error {
-	return a.SendReply(text, clientID, "", files)
+	_, err := a.SendReply(text, clientID, "", files)
+	return err
 }
 
 // React puts an emoji on a message. An empty emoji is ignored.
@@ -359,35 +360,36 @@ func (a *App) TopicMessages(id string) ([]UIMessage, error) {
 	return c.topicMessages(id)
 }
 
+// SendReply reports true when Instinct queued the message behind an earlier one.
 // SendReply posts a message, optionally with attachments and optionally as an
 // answer to one earlier message (replyTo is that message's id).
-func (a *App) SendReply(text, clientID, replyTo string, files []OutgoingFile) error {
+func (a *App) SendReply(text, clientID, replyTo string, files []OutgoingFile) (bool, error) {
 	text = strings.TrimSpace(text)
 	if text == "" && len(files) == 0 {
-		return nil
+		return false, nil
 	}
 	if len(files) > 10 {
-		return errors.New("attach up to 10 files at a time")
+		return false, errors.New("attach up to 10 files at a time")
 	}
 	if clientID == "" {
 		clientID = randHex(16)
 	}
 	c, err := a.current()
 	if err != nil {
-		return err
+		return false, err
 	}
 	ids := make([]string, 0, len(files))
 	for _, f := range files {
 		name, mimeType, data, err := f.decode()
 		if err != nil {
-			return err
+			return false, err
 		}
 		id, err := c.api.upload(c.ctx, name, mimeType, data)
 		if err != nil {
 			if errors.Is(err, ErrAuth) {
 				c.expire()
 			}
-			return err
+			return false, err
 		}
 		ids = append(ids, id)
 	}
@@ -398,7 +400,7 @@ func (a *App) SendReply(text, clientID, replyTo string, files []OutgoingFile) er
 	if replyTo = strings.TrimSpace(replyTo); replyTo != "" {
 		extra["replyToEventId"] = replyTo
 	}
-	return c.sendWith(text, clientID, extra)
+	return c.sendQueued(text, clientID, extra)
 }
 
 // ---- layout: a normal window, or a slim panel docked to a screen edge -------------

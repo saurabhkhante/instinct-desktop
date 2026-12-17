@@ -22,7 +22,7 @@ export function Send(arg1:string,arg2:string):Promise<void>;
 
 export function SendFiles(arg1:string,arg2:string,arg3:Array<main.OutgoingFile>):Promise<void>;
 
-export function SendReply(arg1:string,arg2:string,arg3:string,arg4:Array<main.OutgoingFile>):Promise<void>;
+export function SendReply(arg1:string,arg2:string,arg3:string,arg4:Array<main.OutgoingFile>):Promise<boolean>;
 
 export function SetLayout(arg1:string):Promise<string>;
 

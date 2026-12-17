@@ -308,6 +308,7 @@ type UIMessage struct {
 	Link       *UILink  `json:"link,omitempty"`
 	Thread     string   `json:"thread,omitempty"` // topic Instinct filed this under
 	ThreadID   string   `json:"threadId,omitempty"`
+	Queued     bool     `json:"queued,omitempty"`  // sent, but Instinct has not picked it up yet
 	Replies    int      `json:"replies,omitempty"` // on the message that starts a thread: how many messages it holds
 	ReplyTo    string   `json:"replyTo,omitempty"` // preview of the message this answers
 	Detail     string   `json:"detail,omitempty"`  // prompt: the longer explanation

@@ -359,3 +359,34 @@ func liveConn(t *testing.T) *conn {
 	}
 	return c
 }
+
+// TestLiveQueued sends two messages back to back; the second should be queued
+// behind the first. It writes to the real conversation.
+func TestLiveQueued(t *testing.T) {
+	first, second := os.Getenv("INSTINCT_LIVE_FIRST"), os.Getenv("INSTINCT_LIVE_SECOND")
+	if first == "" || second == "" {
+		t.Skip("set INSTINCT_LIVE_FIRST and INSTINCT_LIVE_SECOND to run")
+	}
+	c := liveConn(t)
+	q1, err := c.sendQueued(first, randHex(16), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1500 * time.Millisecond)
+	cid := randHex(16)
+	q2, err := c.sendQueued(second, cid, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("first queued=%v, second queued=%v", q1, q2)
+	c2 := liveConn(t)
+	msgs, _, err := c2.loadRecent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range msgs {
+		if m.ClientID == cid {
+			t.Logf("second message in history: id=%s queued=%v", m.ID, m.Queued)
+		}
+	}
+}

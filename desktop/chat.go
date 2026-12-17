@@ -111,9 +111,15 @@ func (c *conn) authenticate() error {
 }
 
 type historyPage struct {
-	Cursor       string         `json:"cursor"`
-	ChangeCursor string         `json:"changeCursor"`
-	Events       []historyEvent `json:"events"`
+	Cursor       string `json:"cursor"`
+	ChangeCursor string `json:"changeCursor"`
+	Queued       []struct {
+		ID        string          `json:"id"`
+		Content   string          `json:"content"`
+		CreatedAt json.RawMessage `json:"createdAt"`
+		ClientID  string          `json:"clientMessageId"`
+	} `json:"queuedMessages"`
+	Events []historyEvent `json:"events"`
 }
 
 // loadRecent fetches the newest page of history (oldest first) and marks it seen.
@@ -135,7 +141,7 @@ func (c *conn) loadOlder() ([]UIMessage, bool, error) {
 func (c *conn) loadPage(cursor string) ([]UIMessage, bool, error) {
 	q := `query ($chatId: ID!, $limit: Int, $cursor: String) {
 		chatHistory(chatId: $chatId, source: APP, limit: $limit, cursor: $cursor) {
-			cursor changeCursor events {` + historyEventFields + ` }
+			cursor changeCursor queuedMessages { id content createdAt clientMessageId } events {` + historyEventFields + ` }
 		}
 	}`
 	vars := map[string]any{"chatId": c.chatID, "limit": historyPageSize}
@@ -166,6 +172,17 @@ func (c *conn) loadPage(cursor string) ([]UIMessage, bool, error) {
 		}
 		if m, ok := toUIMessage(e); ok {
 			out = append(out, m)
+		}
+	}
+	// Messages of ours still waiting for Instinct to get to them go last.
+	if cursor == "" {
+		for _, qm := range d.H.Queued {
+			id := "queued-" + qm.ID
+			if qm.ID == "" || c.seen[id] {
+				continue
+			}
+			c.seen[id] = true
+			out = append(out, UIMessage{ID: id, Kind: "user", Content: qm.Content, At: parseTime(qm.CreatedAt), ClientID: qm.ClientID, Queued: true})
 		}
 	}
 	return out, more, nil
@@ -403,8 +420,15 @@ func (c *conn) send(text, clientID string, uploadIDs ...string) error {
 // sendWith posts a message with extra input fields: uploadIds, replyToEventId
 // (answer one message in particular) or reaction (an emoji on a message).
 func (c *conn) sendWith(text, clientID string, extra map[string]any) error {
+	_, err := c.sendQueued(text, clientID, extra)
+	return err
+}
+
+// sendQueued is sendWith that also reports whether Instinct queued the message
+// (it was busy with an earlier one) rather than taking it up straight away.
+func (c *conn) sendQueued(text, clientID string, extra map[string]any) (bool, error) {
 	q := `mutation ($input: SendPersistentChatMessageInput!) {
-		sendPersistentChatMessage(input: $input) { chatId }
+		sendPersistentChatMessage(input: $input) { chatId queuedMessage { id } }
 	}`
 	v := map[string]any{"input": map[string]any{
 		"source": "APP", "message": text, "draftEdits": []any{}, "clientMessageId": clientID,
@@ -416,18 +440,21 @@ func (c *conn) sendWith(text, clientID string, extra map[string]any) error {
 		delete(v["input"].(map[string]any), "clientMessageId")
 	}
 	var d struct {
-		R *struct{ ChatID string } `json:"sendPersistentChatMessage"`
+		R *struct {
+			ChatID string
+			Queued *struct{ ID string } `json:"queuedMessage"`
+		} `json:"sendPersistentChatMessage"`
 	}
 	if err := c.api.gql(c.ctx, q, v, &d); err != nil {
 		if errors.Is(err, ErrAuth) {
 			c.expire()
 		}
-		return err
+		return false, err
 	}
 	if d.R == nil {
-		return errors.New("Instinct didn't accept the message")
+		return false, errors.New("Instinct didn't accept the message")
 	}
-	return nil
+	return d.R.Queued != nil && d.R.Queued.ID != "", nil
 }
 
 // UITopic is one of the topics Instinct files the conversation under.

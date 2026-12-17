@@ -258,7 +258,7 @@ function refreshRead() {
     if (on) tag.textContent = 'Read';
     else tag?.remove();
     const time = el.querySelector('.time');
-    if (time && !el.classList.contains('pending') && !el.classList.contains('failed')) {
+    if (time && !el.classList.contains('pending') && !el.classList.contains('failed') && !el.classList.contains('queued')) {
       const at = on ? Number(el.dataset.readAt) : Number(el.dataset.at || 0);
       if (at) time.textContent = timeLabel(at);
     }
@@ -511,7 +511,7 @@ function appendMessages(list, live) {
     if (m.kind === 'user' && m.clientId && state.pending.has(m.clientId)) {
       const b = state.pending.get(m.clientId);
       state.pending.delete(m.clientId);
-      b.classList.remove('pending', 'failed');
+      b.classList.remove('pending', 'failed', 'queued');
       b.dataset.id = m.id;
       b.querySelector('.retry')?.remove();
       if (m.at) { b.querySelector('.time').textContent = timeLabel(m.at); b.dataset.at = String(m.at); }
@@ -527,6 +527,11 @@ function appendMessages(list, live) {
     const el = buildBubble(m);
     if (!el) continue;
     if (live) el.classList.add('fresh');
+    if (m.queued) {
+      el.classList.add('queued');
+      el.querySelector('.time').textContent = 'Queued';
+      if (m.clientId) state.pending.set(m.clientId, el);
+    }
     ui.messages.appendChild(el);
     if (['assistant', 'error', 'prompt', 'draft', 'connector'].includes(m.kind)) {
       gotReply = true;
@@ -749,10 +754,19 @@ async function deliver(text, clientId, bubble, files = [], replyTo = '') {
   refreshTyping();
   try {
     if (files.length) time.textContent = files.length === 1 ? 'Uploading…' : `Uploading ${files.length} files…`;
-    await SendReply(text, clientId, replyTo, files.map(({ name, mime, data }) => ({ name, mime, data })));
+    const queued = await SendReply(text, clientId, replyTo, files.map(({ name, mime, data }) => ({ name, mime, data })));
     bubble.classList.remove('pending');
     bubble.dataset.at = String(Date.now());
     time.textContent = timeLabel(Date.now());
+    // Instinct holds every message in a queue for a moment. Only say so when it
+    // is still waiting there after a couple of seconds (Instinct is busy).
+    if (queued) {
+      setTimeout(() => {
+        if (state.pending.get(clientId) !== bubble || bubble.classList.contains('failed')) return;
+        bubble.classList.add('queued');
+        time.textContent = 'Queued';
+      }, 2000);
+    }
   } catch (e) {
     state.awaitingUntil = 0;
     refreshTyping();

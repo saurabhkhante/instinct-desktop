@@ -189,7 +189,7 @@ button { font: inherit; color: inherit; }
 }
 /* the time shows once per run of messages, under the last one */
 .turn.me:has(+ .turn.me) .meta, .turn.bot:has(+ .turn.bot) .meta { display: none; }
-.turn.pending .meta, .turn.failed .meta, .turn.me.read:has(+ .turn.me) .meta { display: flex; }
+.turn.pending .meta, .turn.failed .meta, .turn.queued .meta, .turn.me.read:has(+ .turn.me) .meta { display: flex; }
 .meta { gap: 5px; }
 .readtag { font-weight: 650; color: var(--ink-2); }
 .turn.failed .meta { color: var(--err); }
@@ -510,3 +510,6 @@ button { font: inherit; color: inherit; }
 }
 .draft-edit:focus-visible { outline: 2px solid var(--mine); outline-offset: 1px; }
 .draft-note { font-size: 12px; color: var(--ink-3); align-self: center; }
+
+/* sent while Instinct was busy: waits its turn */
+.turn.queued .bubble, .turn.queued .files { opacity: .62; }

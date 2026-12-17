@@ -88,6 +88,7 @@ export namespace main {
 	    link?: UILink;
 	    thread?: string;
 	    threadId?: string;
+	    queued?: boolean;
 	    replies?: number;
 	    replyTo?: string;
 	    detail?: string;
@@ -112,6 +113,7 @@ export namespace main {
 	        this.link = this.convertValues(source["link"], UILink);
 	        this.thread = source["thread"];
 	        this.threadId = source["threadId"];
+	        this.queued = source["queued"];
 	        this.replies = source["replies"];
 	        this.replyTo = source["replyTo"];
 	        this.detail = source["detail"];
