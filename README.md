@@ -17,8 +17,8 @@ Get the latest build from the [**Releases**](../../releases/latest) page:
 | System | File |
 |---|---|
 | macOS 13+ (Apple silicon & Intel) | `Instinct-Desktop-<version>-macos.dmg` |
-| Windows 10/11 | `Instinct-Desktop-<version>-windows-portable.zip` (unzip, run `Instinct Desktop.exe`) |
-| Linux | [Build from source](#build-it-yourself) for now |
+| Windows 10/11 | `Instinct-Desktop-<version>-windows-installer.exe` (or `-windows-portable.zip`: unzip and run) |
+| Linux (x86-64, needs WebKitGTK 4.1) | `Instinct-Desktop-<version>-linux-amd64.tar.gz` |
 
 ### First launch on macOS
 
