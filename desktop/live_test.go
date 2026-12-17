@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -180,4 +181,88 @@ func TestLiveUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("uploaded, id prefix %.10s…", id)
+}
+
+// TestLiveSendImage posts one message with a picture attached and waits for
+// it to come back in history with its attachment.
+//
+//	INSTINCT_LIVE_IMAGE=/path/to.png INSTINCT_LIVE_TEXT='…' INSTINCT_COOKIE='…' go test -run LiveSendImage -v
+func TestLiveSendImage(t *testing.T) {
+	path := os.Getenv("INSTINCT_LIVE_IMAGE")
+	if path == "" {
+		t.Skip("set INSTINCT_LIVE_IMAGE to a picture to send it to the real chat")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookies := parseCookieInput(os.Getenv("INSTINCT_COOKIE"))
+	if f := os.Getenv("INSTINCT_SESSION_FILE"); cookies == nil && f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct {
+			Cookies []struct{ Name, Value string } `json:"cookies"`
+		}
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		cookies = map[string]string{}
+		for _, c := range s.Cookies {
+			cookies[c.Name] = c.Value
+		}
+	}
+	if cookies == nil {
+		t.Fatal("no cookie: set INSTINCT_COOKIE or INSTINCT_SESSION_FILE")
+	}
+	api, err := newAPIClient(cookies, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newConn(context.Background(), api, &recorder{})
+	defer c.close()
+	if err := c.authenticate(); err != nil {
+		t.Fatal(err)
+	}
+	id, err := api.upload(c.ctx, "picture.png", "image/png", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cid := randHex(16)
+	if err := c.send(os.Getenv("INSTINCT_LIVE_TEXT"), cid, id); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(60 * time.Second)
+	var mine, reply bool
+	for time.Now().Before(deadline) && !(mine && reply) {
+		time.Sleep(3 * time.Second)
+		msgs, _, err := c.loadRecent()
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen := false
+		for _, m := range msgs {
+			if m.ClientID == cid {
+				seen = true
+				if !mine {
+					mine = true
+					for _, f := range m.Files {
+						u, _ := url.Parse(f.URL)
+						p, _ := url.Parse(f.Preview)
+						t.Logf("my attachment: kind=%s name=%q mime=%s %dx%d size=%d urlHost=%s previewHost=%s", f.Kind, f.Name, f.Mime, f.Width, f.Height, f.Size, u.Host, p.Host)
+					}
+					if len(m.Files) == 0 {
+						t.Error("message came back without its attachment")
+					}
+				}
+			} else if seen && m.Kind == "assistant" && !reply {
+				reply = true
+				t.Logf("reply: %.200s", m.Content)
+			}
+		}
+	}
+	if !mine || !reply {
+		t.Fatalf("mine=%v reply=%v", mine, reply)
+	}
 }
