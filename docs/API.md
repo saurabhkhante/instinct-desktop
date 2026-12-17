@@ -151,3 +151,8 @@ Topics: `chatThreads(chatId, limit, cursor) { threads { id title icon preview re
 `chatThreadSearch(chatId, query, limit)` with the same shape, and `chatThread(chatId, threadId, limit)`
 for one topic's events. Other event kinds in history: `interaction` (Instinct asking for a decision),
 `interactionResponse`, and `draftField`.
+
+Edits and deletions: `chatHistory` returns a `changeCursor`; `chatHistoryChanges(chatId, since)` returns
+`{ cursor hasMore changes { eventId deleted event } }`. Drafts are edited with
+`updateDraftField(chatId, eventId, value) { content userValue }`. A `connectorCard { kind connector title }`
+event asks the user to connect a service.

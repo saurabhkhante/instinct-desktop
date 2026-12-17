@@ -5,7 +5,7 @@ import './style.css';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
-  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, React, Topics, TopicMessages, SignOut,
+  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, React, Topics, TopicMessages, UpdateDraft, SignOut,
   SetNotifications, Notify, SetLayout, HideWindow,
 } from '../wailsjs/go/main/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
@@ -437,6 +437,7 @@ function buildBubble(m) {
       el.textContent = m.content;
       break;
     case 'draft': {
+      // Something Instinct wrote for you. Edit it here; Instinct uses your version.
       el = document.createElement('div');
       el.className = 'turn bot';
       const card = document.createElement('div');
@@ -444,6 +445,45 @@ function buildBubble(m) {
       const w = document.createElement('div'); w.className = 'ask-label'; w.textContent = m.who || 'Draft'; card.appendChild(w);
       const d = document.createElement('div'); d.className = 'ask-detail'; d.textContent = m.content; card.appendChild(d);
       el.dataset.text = m.content.slice(0, 4000);
+      const row = document.createElement('div'); row.className = 'ask-options';
+      const edit = document.createElement('button'); edit.className = 'ask-option'; edit.textContent = 'Edit';
+      row.appendChild(edit);
+      card.appendChild(row);
+      edit.onclick = () => {
+        const ta = document.createElement('textarea');
+        ta.className = 'draft-edit';
+        ta.value = d.textContent;
+        ta.rows = Math.min(14, Math.max(3, d.textContent.split('\n').length + 1));
+        const save = document.createElement('button'); save.className = 'ask-option solid'; save.textContent = 'Save';
+        const cancel = document.createElement('button'); cancel.className = 'ask-option'; cancel.textContent = 'Cancel';
+        const note = document.createElement('span'); note.className = 'draft-note';
+        const done = () => { ta.replaceWith(d); row.replaceChildren(edit); };
+        cancel.onclick = done;
+        save.onclick = async () => {
+          save.disabled = true; note.textContent = 'Saving…';
+          try {
+            const saved = await UpdateDraft(m.id, ta.value);
+            d.textContent = saved || ta.value;
+            el.dataset.text = d.textContent.slice(0, 4000);
+            done();
+          } catch (e) { save.disabled = false; note.textContent = `Not saved: ${errText(e)}`; }
+        };
+        d.replaceWith(ta);
+        row.replaceChildren(save, cancel, note);
+        ta.focus();
+      };
+      el.append(card, metaLine(m));
+      break;
+    }
+    case 'connector': {
+      // Instinct asking you to connect a service. That happens in Instinct itself.
+      el = document.createElement('div');
+      el.className = 'turn bot';
+      const card = document.createElement('div');
+      card.className = 'ask';
+      if (m.who && m.who !== m.content) { const w = document.createElement('div'); w.className = 'ask-label'; w.textContent = m.who; card.appendChild(w); }
+      const q = document.createElement('div'); q.className = 'ask-q'; q.textContent = m.content; card.appendChild(q);
+      const d = document.createElement('div'); d.className = 'ask-detail'; d.textContent = 'Connect it in the Instinct app or at app.instinct.com.'; card.appendChild(d);
       el.append(card, metaLine(m));
       break;
     }
@@ -488,7 +528,7 @@ function appendMessages(list, live) {
     if (!el) continue;
     if (live) el.classList.add('fresh');
     ui.messages.appendChild(el);
-    if (['assistant', 'error', 'prompt', 'draft'].includes(m.kind)) {
+    if (['assistant', 'error', 'prompt', 'draft', 'connector'].includes(m.kind)) {
       gotReply = true;
       if (live) maybeNotify(m);
     }
@@ -1184,6 +1224,20 @@ EventsOn('instinct:activity', (a) => {
   state.activity[kind] = until;
   if (!a.active && kind === 'run') { state.awaitingUntil = 0; state.activity.step = 0; }
   refreshTyping();
+});
+// Messages that were deleted or now read differently.
+EventsOn('instinct:changes', (ch) => {
+  const find = (id) => ui.messages.querySelector(`[data-id="${CSS.escape(id)}"]`);
+  for (const id of ch?.removed || []) find(id)?.remove();
+  for (const m of ch?.updated || []) {
+    const old = find(m.id);
+    if (!old || old.querySelector('.draft-edit')) continue; // don't pull an edit out from under you
+    const el = buildBubble(m);
+    if (el) old.replaceWith(el);
+  }
+  ui.empty.hidden = ui.messages.childElementCount > 0;
+  refreshRead();
+  refreshTopics();
 });
 EventsOn('instinct:patches', (list) => {
   for (const p of list || []) {

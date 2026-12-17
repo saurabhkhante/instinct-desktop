@@ -242,9 +242,16 @@ type historyEvent struct {
 	} `json:"interactionResponse"`
 	// Something Instinct drafted for us (an email, a message).
 	DraftField *struct {
-		Label   string `json:"label"`
-		Content string `json:"content"`
+		Label     string `json:"label"`
+		Content   string `json:"content"`
+		UserValue string `json:"userValue"` // our own edit of the draft, if any
 	} `json:"draftField"`
+	// A card asking us to connect a service (calendar, mail and so on).
+	ConnectorCard *struct {
+		Kind      string `json:"kind"`
+		Connector string `json:"connector"`
+		Title     string `json:"title"`
+	} `json:"connectorCard"`
 }
 
 // stringList reads a JSON value that may be a list of strings, a list of
@@ -365,7 +372,8 @@ const historyEventFields = `
 	toolInvocation { toolName }
 	interaction { title body question options actionSummary }
 	interactionResponse { approved selected text summary dismissed }
-	draftField { label content }`
+	draftField { label content userValue }
+	connectorCard { kind connector title }`
 
 func toUIMessage(e historyEvent) (UIMessage, bool) {
 	m := UIMessage{ID: e.ID, At: e.CreatedAt * 1000}
@@ -471,8 +479,13 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 			m.Content = "Declined"
 		}
 		return m, m.Content != ""
-	case e.DraftField != nil && strings.TrimSpace(e.DraftField.Content) != "":
-		m.Kind, m.Who, m.Content = "draft", e.DraftField.Label, strings.TrimSpace(e.DraftField.Content)
+	case e.DraftField != nil && strings.TrimSpace(e.DraftField.Content+e.DraftField.UserValue) != "":
+		m.Kind, m.Who, m.Content = "draft", e.DraftField.Label, strings.TrimSpace(firstNonEmpty(e.DraftField.UserValue, e.DraftField.Content))
+		return m, true
+	case e.ConnectorCard != nil && firstNonEmpty(e.ConnectorCard.Title, e.ConnectorCard.Connector) != "":
+		m.Kind = "connector"
+		m.Content = firstNonEmpty(e.ConnectorCard.Title, e.ConnectorCard.Connector)
+		m.Who = e.ConnectorCard.Connector
 		return m, true
 	case e.ToolInvocation != nil && e.ToolInvocation.ToolName != "":
 		m.Kind, m.Content = "tool", e.ToolInvocation.ToolName

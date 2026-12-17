@@ -65,3 +65,7 @@ export function TopicMessages(arg1) {
 export function Topics(arg1) {
   return window['go']['main']['App']['Topics'](arg1);
 }
+
+export function UpdateDraft(arg1, arg2) {
+  return window['go']['main']['App']['UpdateDraft'](arg1, arg2);
+}

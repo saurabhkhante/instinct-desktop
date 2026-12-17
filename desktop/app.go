@@ -112,6 +112,7 @@ func (u uiEmitter) status(s Status)        { u.emit("status", s) }
 func (u uiEmitter) messages(m []UIMessage) { u.emit("messages", m) }
 func (u uiEmitter) activity(act Activity)  { u.emit("activity", act) }
 func (u uiEmitter) patches(p []UIPatch)    { u.emit("patches", p) }
+func (u uiEmitter) changes(ch UIChanges)   { u.emit("changes", ch) }
 
 // ---- bound methods ---------------------------------------------------------------
 
@@ -327,6 +328,16 @@ func (a *App) React(eventID, emoji string) error {
 		c.requestSync()
 	}
 	return err
+}
+
+// UpdateDraft saves an edit to something Instinct drafted and returns the
+// saved text.
+func (a *App) UpdateDraft(eventID, value string) (string, error) {
+	c, err := a.current()
+	if err != nil {
+		return "", err
+	}
+	return c.updateDraft(strings.TrimSpace(eventID), value)
 }
 
 // Topics lists the topics Instinct has filed the conversation under; with a

@@ -33,3 +33,5 @@ export function SignOut():Promise<void>;
 export function TopicMessages(arg1:string):Promise<Array<main.UIMessage>>;
 
 export function Topics(arg1:string):Promise<Array<main.UITopic>>;
+
+export function UpdateDraft(arg1:string,arg2:string):Promise<string>;

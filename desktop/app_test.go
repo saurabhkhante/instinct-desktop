@@ -243,6 +243,19 @@ func (f *fakeInstinct) handler() http.Handler {
 				f.addEvent("user", in["message"].(string), in["clientMessageId"].(string))
 			}
 			reply(map[string]any{"sendPersistentChatMessage": map[string]any{"chatId": "chat-1"}})
+		case strings.Contains(q, "chatHistoryChanges"):
+			since, _ := body.Variables["since"].(string)
+			if since != "cc-1" {
+				reply(map[string]any{"chatHistoryChanges": map[string]any{"cursor": since, "hasMore": false, "changes": []any{}}})
+				break
+			}
+			reply(map[string]any{"chatHistoryChanges": map[string]any{"cursor": "cc-2", "hasMore": false, "changes": []map[string]any{
+				{"eventId": "gone", "deleted": true},
+				{"eventId": "edited", "deleted": false, "event": map[string]any{"id": "edited", "createdAt": 5, "message": map[string]any{"role": "assistant", "content": "new words"}}},
+				{"eventId": "never-shown", "deleted": true},
+			}}})
+		case strings.Contains(q, "updateDraftField"):
+			reply(map[string]any{"updateDraftField": map[string]any{"content": "old", "userValue": body.Variables["value"]}})
 		case strings.Contains(q, "chatThreadSearch"), strings.Contains(q, "chatThreads"):
 			f.mu.Lock()
 			f.topicQueries = append(f.topicQueries, fmt.Sprint(body.Variables["query"]))
@@ -320,6 +333,7 @@ func testAPI(t *testing.T, srv *httptest.Server, onRotate func(map[string]string
 
 type recorder struct {
 	patched  []UIPatch
+	changed  []UIChanges
 	mu       sync.Mutex
 	statuses []string
 	msgs     []UIMessage
@@ -333,6 +347,11 @@ func (r *recorder) status(s Status) {
 }
 func (r *recorder) messages(m []UIMessage) { r.mu.Lock(); r.msgs = append(r.msgs, m...); r.mu.Unlock() }
 func (r *recorder) activity(a Activity)    { r.mu.Lock(); r.acts = append(r.acts, a); r.mu.Unlock() }
+func (r *recorder) changes(ch UIChanges) {
+	r.mu.Lock()
+	r.changed = append(r.changed, ch)
+	r.mu.Unlock()
+}
 func (r *recorder) patches(p []UIPatch) {
 	r.mu.Lock()
 	r.patched = append(r.patched, p...)
@@ -685,5 +704,46 @@ func TestTopicsReactAndReply(t *testing.T) {
 	}
 	if f.inputs[1]["replyToEventId"] != "e2" || f.inputs[1]["message"] != "what time?" {
 		t.Errorf("reply input: %v", f.inputs[1])
+	}
+}
+
+func TestChangesFeedAndDraftEdit(t *testing.T) {
+	_, srv := newFake(t)
+	api := testAPI(t, srv, nil)
+	rec := &recorder{}
+	c := newConn(context.Background(), api, rec)
+	defer c.close()
+	if err := c.authenticate(); err != nil {
+		t.Fatal(err)
+	}
+	c.seen["gone"], c.seen["edited"] = true, true
+	c.changeCursor = "cc-1"
+	c.applyChanges()
+	rec.mu.Lock()
+	if len(rec.changed) != 1 || len(rec.changed[0].Removed) != 1 || rec.changed[0].Removed[0] != "gone" ||
+		len(rec.changed[0].Updated) != 1 || rec.changed[0].Updated[0].Content != "new words" {
+		t.Errorf("changes: %+v", rec.changed)
+	}
+	rec.mu.Unlock()
+	if c.changeCursor != "cc-2" {
+		t.Errorf("cursor not advanced: %q", c.changeCursor)
+	}
+	c.applyChanges() // nothing new: no second event
+	rec.mu.Lock()
+	if len(rec.changed) != 1 {
+		t.Errorf("empty change set was emitted")
+	}
+	rec.mu.Unlock()
+	if v, err := c.updateDraft("d1", "my version"); err != nil || v != "my version" {
+		t.Errorf("draft edit: %q %v", v, err)
+	}
+	var e historyEvent
+	_ = json.Unmarshal([]byte(`{"id":"k1","connectorCard":{"kind":"connect","connector":"Google Calendar","title":"Connect your calendar"}}`), &e)
+	if m, ok := toUIMessage(e); !ok || m.Kind != "connector" || m.Content != "Connect your calendar" || m.Who != "Google Calendar" {
+		t.Errorf("connector card: %+v", m)
+	}
+	_ = json.Unmarshal([]byte(`{"id":"d2","draftField":{"label":"Email","content":"theirs","userValue":"mine"}}`), &e)
+	if m, _ := toUIMessage(e); m.Content != "mine" {
+		t.Errorf("edited draft shows %q", m.Content)
 	}
 }

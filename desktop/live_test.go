@@ -63,6 +63,8 @@ func TestLiveSmoke(t *testing.T) {
 			lastRead = m.ReadAt
 		}
 	}
+	c.applyChanges() // read-only: the feed of edits and deletions
+	t.Logf("changes feed cursor set: %v", c.changeCursor != "")
 	t.Logf("read receipts: %d of your messages marked read, latest at %s", read, time.UnixMilli(lastRead).Format(time.Kitchen))
 	if more {
 		older, _, err := c.loadOlder()

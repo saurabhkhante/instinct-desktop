@@ -33,17 +33,26 @@ type emitter interface {
 	messages(msgs []UIMessage)
 	activity(Activity)
 	patches([]UIPatch)
+	changes(UIChanges)
+}
+
+// UIChanges is what happened to messages already on screen: some were
+// deleted, some now read differently (an edited draft, a late link preview).
+type UIChanges struct {
+	Removed []string    `json:"removed"`
+	Updated []UIMessage `json:"updated"`
 }
 
 // conn is one signed-in connection: a chat, its event stream, and what has
 // been shown. Every field it needs is owned here, so a reconnect builds a new
 // conn instead of mutating a live one.
 type conn struct {
-	api     *apiClient
-	chatID  string
-	user    string
-	working bool // Instinct was mid-reply when we connected
-	ui      emitter
+	api          *apiClient
+	chatID       string
+	user         string
+	working      bool   // Instinct was mid-reply when we connected
+	changeCursor string // where the feed of edits and deletions has been read up to
+	ui           emitter
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -102,8 +111,9 @@ func (c *conn) authenticate() error {
 }
 
 type historyPage struct {
-	Cursor string         `json:"cursor"`
-	Events []historyEvent `json:"events"`
+	Cursor       string         `json:"cursor"`
+	ChangeCursor string         `json:"changeCursor"`
+	Events       []historyEvent `json:"events"`
 }
 
 // loadRecent fetches the newest page of history (oldest first) and marks it seen.
@@ -125,7 +135,7 @@ func (c *conn) loadOlder() ([]UIMessage, bool, error) {
 func (c *conn) loadPage(cursor string) ([]UIMessage, bool, error) {
 	q := `query ($chatId: ID!, $limit: Int, $cursor: String) {
 		chatHistory(chatId: $chatId, source: APP, limit: $limit, cursor: $cursor) {
-			cursor events {` + historyEventFields + ` }
+			cursor changeCursor events {` + historyEventFields + ` }
 		}
 	}`
 	vars := map[string]any{"chatId": c.chatID, "limit": historyPageSize}
@@ -142,6 +152,9 @@ func (c *conn) loadPage(cursor string) ([]UIMessage, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.cursor, c.more = d.H.Cursor, more
+	if cursor == "" && d.H.ChangeCursor != "" {
+		c.changeCursor = d.H.ChangeCursor
+	}
 	var out []UIMessage
 	for _, e := range d.H.Events {
 		if c.seen[e.ID] {
@@ -186,6 +199,7 @@ func (c *conn) syncWorker() {
 				continue
 			}
 			c.refreshMeta()
+			c.applyChanges()
 		}
 	}
 }
@@ -287,6 +301,85 @@ func (c *conn) refreshMeta() {
 	if len(out) > 0 {
 		c.ui.patches(out)
 	}
+}
+
+// applyChanges reads the feed of edits and deletions since the last look and
+// passes on the ones that touch messages we have shown. Best effort.
+func (c *conn) applyChanges() {
+	q := `query ($chatId: ID!, $since: ID!) {
+		chatHistoryChanges(chatId: $chatId, since: $since) {
+			cursor hasMore changes { eventId deleted event {` + historyEventFields + ` } }
+		}
+	}`
+	var out UIChanges
+	for i := 0; i < 10; i++ {
+		c.mu.Lock()
+		since := c.changeCursor
+		c.mu.Unlock()
+		if since == "" {
+			return
+		}
+		var d struct {
+			R struct {
+				Cursor  string `json:"cursor"`
+				HasMore bool   `json:"hasMore"`
+				Changes []struct {
+					EventID string        `json:"eventId"`
+					Deleted bool          `json:"deleted"`
+					Event   *historyEvent `json:"event"`
+				} `json:"changes"`
+			} `json:"chatHistoryChanges"`
+		}
+		if err := c.api.gql(c.ctx, q, map[string]any{"chatId": c.chatID, "since": since}, &d); err != nil {
+			break
+		}
+		c.mu.Lock()
+		for _, ch := range d.R.Changes {
+			if !c.seen[ch.EventID] {
+				continue // not on screen; a normal sync will bring it if it is new
+			}
+			if ch.Deleted {
+				out.Removed = append(out.Removed, ch.EventID)
+			} else if ch.Event != nil {
+				if m, ok := toUIMessage(*ch.Event); ok {
+					out.Updated = append(out.Updated, m)
+				}
+			}
+		}
+		if d.R.Cursor != "" {
+			c.changeCursor = d.R.Cursor
+		}
+		c.mu.Unlock()
+		if !d.R.HasMore || d.R.Cursor == "" || d.R.Cursor == since {
+			break
+		}
+	}
+	if len(out.Removed)+len(out.Updated) > 0 {
+		c.ui.changes(out)
+	}
+}
+
+// updateDraft saves our edit of something Instinct drafted.
+func (c *conn) updateDraft(eventID, value string) (string, error) {
+	q := `mutation ($chatId: ID!, $eventId: ID!, $value: String!) {
+		updateDraftField(chatId: $chatId, eventId: $eventId, value: $value) { content userValue }
+	}`
+	var d struct {
+		R *struct {
+			Content   string `json:"content"`
+			UserValue string `json:"userValue"`
+		} `json:"updateDraftField"`
+	}
+	if err := c.api.gql(c.ctx, q, map[string]any{"chatId": c.chatID, "eventId": eventID, "value": value}, &d); err != nil {
+		if errors.Is(err, ErrAuth) {
+			c.expire()
+		}
+		return "", err
+	}
+	if d.R == nil {
+		return "", errors.New("Instinct didn't save the draft")
+	}
+	return firstNonEmpty(d.R.UserValue, d.R.Content, value), nil
 }
 
 func (c *conn) expire() {
