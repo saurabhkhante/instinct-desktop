@@ -38,7 +38,7 @@ func main() {
 			Assets: assets,
 		},
 		Menu:             appMenu(app),
-		BackgroundColour: &options.RGBA{R: 15, G: 15, B: 18, A: 1},
+		BackgroundColour: &options.RGBA{R: 28, G: 22, B: 21, A: 1},
 		OnStartup:        app.startup,
 		OnDomReady:       app.domReady,
 		OnBeforeClose:    app.beforeClose,

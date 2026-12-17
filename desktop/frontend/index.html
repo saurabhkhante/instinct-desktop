@@ -4,24 +4,32 @@
     <meta charset="UTF-8"/>
     <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
     <meta http-equiv="Content-Security-Policy"
-          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'"/>
+          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'"/>
     <title>Instinct</title>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="spark" viewBox="0 0 24 24">
+        <path d="M12 2C12.8 8 16 11.2 22 12 16 12.8 12.8 16 12 22 11.2 16 8 12.8 2 12 8 11.2 11.2 8 12 2z"/>
+    </symbol>
+</svg>
 <div id="app">
     <header id="bar">
-        <div class="dot" id="dot" aria-hidden="true"></div>
+        <div class="mark" id="mark" aria-hidden="true"><svg><use href="#spark"/></svg></div>
         <div class="titles">
             <div class="title" id="title">Instinct</div>
             <div class="subtitle" id="subtitle"></div>
         </div>
         <div class="menu-wrap" id="menuWrap" hidden>
-            <button class="icon-btn" id="menuBtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋯</button>
+            <button class="icon-btn" id="menuBtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></svg>
+            </button>
             <div class="menu" id="menu" role="menu" hidden>
                 <label class="menu-item toggle" id="notifyRow">
                     <span>Notifications</span>
                     <input type="checkbox" id="notifyToggle"/>
                 </label>
+                <button class="menu-item" id="themeItem" role="menuitem">Appearance <span class="menu-val" id="themeVal">Auto</span></button>
                 <button class="menu-item" id="reconnectItem" role="menuitem">Reconnect <kbd>⌘R</kbd></button>
                 <button class="menu-item danger" id="signOutItem" role="menuitem">Sign out</button>
                 <div class="menu-foot" id="menuFoot"></div>
@@ -35,18 +43,29 @@
     </div>
 
     <main id="log" aria-live="polite">
-        <button id="older" class="older" hidden>Load earlier messages</button>
-        <div id="messages"></div>
-        <div id="typing" class="msg bot typing" hidden aria-label="Instinct is typing"><span></span><span></span><span></span></div>
+        <div class="column">
+            <button id="older" class="older" hidden>Load earlier messages</button>
+            <div id="empty" class="empty" hidden>
+                <div class="empty-title">Nothing here yet</div>
+                <div class="empty-sub">Write a message below to start the conversation.</div>
+            </div>
+            <div id="messages"></div>
+            <div id="activity" class="activity" hidden role="status">
+                <svg class="activity-mark" aria-hidden="true"><use href="#spark"/></svg>
+                <span id="activityLabel">Working</span>
+                <span class="activity-meta" id="activityMeta"></span>
+            </div>
+        </div>
     </main>
 
-    <button id="jump" class="jump" hidden>New messages ↓</button>
+    <button id="jump" class="jump" hidden>New messages</button>
 
     <section id="gate" hidden>
         <div class="gate-card">
-            <div class="gate-title">Instinct, on your desktop</div>
-            <div class="gate-sub">Uses the Instinct session you're already signed into in your browser
-                (Chrome, Arc, Brave, Edge, Vivaldi). No password is typed here.</div>
+            <svg class="gate-mark" aria-hidden="true"><use href="#spark"/></svg>
+            <h1 class="gate-title">Instinct, on your desktop</h1>
+            <p class="gate-sub">Connect with the Instinct session already signed in to your browser.
+                You never type a password here.</p>
             <button class="primary" id="connectBtn">Connect</button>
             <div class="gate-err" id="gateErr" role="alert"></div>
 
@@ -60,14 +79,18 @@
                 <textarea id="pasteInput" rows="3" placeholder="Session cookie value" spellcheck="false" autocomplete="off"></textarea>
                 <button class="secondary" id="pasteBtn">Connect with cookie</button>
             </div>
-            <div class="gate-foot">Unofficial client — not affiliated with or endorsed by Instinct.<br/>
-                Your session stays on this computer, in the system keychain.</div>
+            <p class="gate-foot">Works with Chrome, Arc, Brave, Edge and Vivaldi. Your session stays on this
+                computer, in the system keychain.<br/>Unofficial client, not affiliated with or endorsed by Instinct.</p>
         </div>
     </section>
 
     <footer id="composer" hidden>
-        <textarea id="input" rows="1" placeholder="Message Instinct…" autocomplete="off" aria-label="Message"></textarea>
-        <button class="send" id="send" aria-label="Send">↑</button>
+        <div class="composer-card">
+            <textarea id="input" rows="1" placeholder="Message Instinct" autocomplete="off" aria-label="Message"></textarea>
+            <button class="send" id="send" aria-label="Send">
+                <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 16V4.5M4.8 9.2 10 4l5.2 5.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+        </div>
     </footer>
 </div>
 <script src="./src/main.js" type="module"></script>

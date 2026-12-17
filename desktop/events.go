@@ -70,6 +70,11 @@ func classify(payload, chatID string) (streamEvent, streamAction) {
 		if ev.Reason == "chat_event_created" && ev.Channel == "app" {
 			return ev, actSync
 		}
+		// Behind-the-scenes work (thinking, tool calls): its content is not
+		// ours to show, but each one is a sign Instinct is still on the job.
+		if ev.Reason == "chat_event_created" && ev.Channel == "internal" {
+			return ev, actActivity
+		}
 	case "chat.typing", "chat.run":
 		return ev, actActivity
 	}
@@ -78,12 +83,15 @@ func classify(payload, chatID string) (streamEvent, streamAction) {
 
 // Activity tells the UI whether Instinct is working on a reply.
 type Activity struct {
-	Kind   string `json:"kind"` // "typing" or "run"
+	Kind   string `json:"kind"` // "typing", "run" or "step"
 	Active bool   `json:"active"`
 	TTLMs  int64  `json:"ttlMs"`
 }
 
 func activityOf(ev streamEvent) Activity {
+	if ev.Type == "chat.changed" { // an internal step, see classify
+		return Activity{Kind: "step", Active: true, TTLMs: 20_000}
+	}
 	kind := "typing"
 	if ev.Type == "chat.run" {
 		kind = "run"

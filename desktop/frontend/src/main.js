@@ -1,3 +1,6 @@
+import '@fontsource-variable/fraunces/index.css';
+import '@fontsource-variable/fraunces/wght-italic.css';
+import '@fontsource-variable/hanken-grotesk/index.css';
 import './style.css';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -11,11 +14,13 @@ import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
-  dot: $('dot'), title: $('title'), subtitle: $('subtitle'),
+  mark: $('mark'), title: $('title'), subtitle: $('subtitle'),
   menuWrap: $('menuWrap'), menuBtn: $('menuBtn'), menu: $('menu'),
   notifyRow: $('notifyRow'), notifyToggle: $('notifyToggle'), menuFoot: $('menuFoot'),
   banner: $('banner'), bannerText: $('bannerText'), bannerAction: $('bannerAction'),
-  log: $('log'), older: $('older'), messages: $('messages'), typing: $('typing'), jump: $('jump'),
+  log: $('log'), older: $('older'), messages: $('messages'), empty: $('empty'), jump: $('jump'),
+  activity: $('activity'), activityLabel: $('activityLabel'), activityMeta: $('activityMeta'),
+  themeItem: $('themeItem'), themeVal: $('themeVal'),
   gate: $('gate'), connectBtn: $('connectBtn'), gateErr: $('gateErr'),
   pasteToggle: $('pasteToggle'), pastePanel: $('pastePanel'), pasteInput: $('pasteInput'), pasteBtn: $('pasteBtn'),
   composer: $('composer'), input: $('input'), send: $('send'),
@@ -34,7 +39,9 @@ const state = {
   connState: 'idle', // idle | connecting | live | reconnecting | offline | expired
   rendered: new Set(), // event ids already on screen
   pending: new Map(), // clientId -> bubble element
-  activity: { typing: 0, run: 0 }, // expiry timestamps (ms)
+  activity: { typing: 0, run: 0, step: 0 }, // expiry timestamps (ms)
+  steps: 0, // behind-the-scenes steps seen during this turn
+  workingSince: 0,
   awaitingUntil: 0, // after we send, show dots until a reply (or timeout)
   lastDay: '',
   firstDay: '',
@@ -77,36 +84,111 @@ function renderMarkdown(el, text) {
   });
 }
 
-function buildBubble(m) {
+const timeLabel = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+
+// "search_web" / "calendar.listEvents" -> "Search web" / "Calendar list events"
+function stepLabel(tool) {
+  const words = String(tool).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[._\-:/]+/g, ' ').trim().toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Used a tool';
+}
+
+// A reply that is nothing but one link reads better as a card than as a raw URL.
+function linkCard(el) {
+  if (el.children.length !== 1 || el.firstElementChild.tagName !== 'P') return;
+  const p = el.firstElementChild;
+  const a = p.children.length === 1 && p.firstElementChild.tagName === 'A' ? p.firstElementChild : null;
+  if (!a || p.textContent.trim() !== a.textContent.trim()) return;
+  let u;
+  try { u = new URL(a.getAttribute('href')); } catch { return; }
+  if (!/^https?:$/.test(u.protocol)) return;
+  const host = u.hostname.replace(/^www\./, '');
+  let title = a.textContent.trim() === a.getAttribute('href') ? '' : a.textContent.trim();
+  if (!title && /(^|\.)google\.[a-z.]+$/.test(host) && u.pathname.startsWith('/maps')) {
+    const q = u.searchParams.get('query') || u.searchParams.get('q') || u.searchParams.get('destination');
+    title = q ? `Map: ${q}` : 'Open in Google Maps';
+  }
+  if (!title) {
+    const tail = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '').replace(/[-_+]+/g, ' ');
+    title = tail && tail.length > 2 ? tail : host;
+  }
+  a.className = 'linkcard';
+  a.textContent = '';
+  const glyph = document.createElement('span');
+  glyph.className = 'linkcard-glyph';
+  glyph.textContent = host[0].toUpperCase();
+  const text = document.createElement('span');
+  text.className = 'linkcard-text';
+  const t = document.createElement('span'); t.className = 'linkcard-title'; t.textContent = title;
+  const h = document.createElement('span'); h.className = 'linkcard-host'; h.textContent = host;
+  text.append(t, h);
+  a.append(glyph, text);
+}
+
+function metaLine(m) {
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  const time = document.createElement('span');
+  time.className = 'time';
+  time.textContent = m.at ? timeLabel(m.at) : '';
+  meta.appendChild(time);
+  return meta;
+}
+
+function userTurn(text, m = {}) {
   const el = document.createElement('div');
-  el.dataset.id = m.id || '';
-  if (m.at) el.title = new Date(m.at).toLocaleString();
+  el.className = 'turn me';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  bubble.textContent = text;
+  el.append(bubble, metaLine(m));
+  return el;
+}
+
+function buildBubble(m) {
+  let el;
   switch (m.kind) {
     case 'user':
-      el.className = 'msg me';
-      el.textContent = m.content;
+      el = userTurn(m.content, m);
       break;
-    case 'assistant':
-      el.className = 'msg bot md';
-      renderMarkdown(el, m.content);
+    case 'assistant': {
+      el = document.createElement('div');
+      el.className = 'turn bot';
       if (m.who && m.who !== 'Instinct') {
         const who = document.createElement('div');
         who.className = 'who';
         who.textContent = m.who;
-        el.prepend(who);
+        el.appendChild(who);
       }
+      const body = document.createElement('div');
+      body.className = 'md';
+      renderMarkdown(body, m.content);
+      linkCard(body);
+      const meta = metaLine(m);
+      const copy = document.createElement('button');
+      copy.textContent = 'Copy';
+      copy.onclick = async () => {
+        try { await navigator.clipboard.writeText(m.content); copy.textContent = 'Copied'; } catch { copy.textContent = 'Could not copy'; }
+        setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
+      };
+      meta.appendChild(copy);
+      el.append(body, meta);
       break;
+    }
     case 'tool':
-      el.className = 'note';
-      el.textContent = `Used ${m.content}`;
+      el = document.createElement('div');
+      el.className = 'step';
+      el.textContent = stepLabel(m.content);
+      if (m.at) el.title = new Date(m.at).toLocaleString();
       break;
     case 'error':
+      el = document.createElement('div');
       el.className = 'note err';
       el.textContent = m.content;
       break;
     default:
       return null;
   }
+  el.dataset.id = m.id || '';
   return el;
 }
 
@@ -125,6 +207,7 @@ function appendMessages(list, live) {
       b.classList.remove('pending', 'failed');
       b.dataset.id = m.id;
       b.querySelector('.retry')?.remove();
+      if (m.at) b.querySelector('.time').textContent = timeLabel(m.at);
       continue;
     }
     const day = m.at ? dayLabel(m.at) : state.lastDay;
@@ -135,13 +218,15 @@ function appendMessages(list, live) {
     }
     const el = buildBubble(m);
     if (!el) continue;
+    if (live) el.classList.add('fresh');
     ui.messages.appendChild(el);
     if (m.kind === 'assistant' || m.kind === 'error') {
       gotReply = true;
       if (live) maybeNotify(m);
     }
   }
-  if (gotReply) state.awaitingUntil = 0;
+  if (gotReply) { state.awaitingUntil = 0; state.activity.typing = 0; }
+  ui.empty.hidden = ui.messages.childElementCount > 0;
   refreshTyping();
   if (stick) scrollToBottom();
   else if (live && list.length) ui.jump.hidden = false;
@@ -178,32 +263,46 @@ function resetLog() {
   state.lastDay = '';
   state.firstDay = '';
   state.awaitingUntil = 0;
-  state.activity = { typing: 0, run: 0 };
+  state.activity = { typing: 0, run: 0, step: 0 };
+  state.steps = 0;
+  ui.empty.hidden = true;
   refreshTyping();
 }
 
-// ---- typing indicator -----------------------------------------------------------
+// ---- live activity: what Instinct is doing right now -----------------------------
 
 let typingTimer = null;
 function refreshTyping() {
   const now = Date.now();
-  const until = Math.max(state.activity.typing, state.activity.run, state.awaitingUntil);
+  const { typing, run, step } = state.activity;
+  const until = Math.max(typing, run, step, state.awaitingUntil);
   const show = until > now && state.connState === 'live';
   const stick = nearBottom();
-  ui.typing.hidden = !show;
-  if (show && stick) scrollToBottom();
+  if (!show) { state.steps = 0; state.workingSince = 0; }
+  else if (!state.workingSince) state.workingSince = now;
+  ui.activity.hidden = !show;
+  if (show) {
+    const working = Math.max(run, step) > now;
+    ui.activityLabel.textContent = typing > now ? 'Writing a reply' : working ? 'Working on it' : 'Sent to Instinct';
+    const secs = Math.floor((now - state.workingSince) / 1000);
+    const parts = [];
+    if (state.steps > 0) parts.push(state.steps === 1 ? '1 step' : `${state.steps} steps`);
+    if (secs >= 3) parts.push(`${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`);
+    ui.activityMeta.textContent = parts.join(', ');
+    if (stick) scrollToBottom();
+  }
   clearTimeout(typingTimer);
-  if (show) typingTimer = setTimeout(refreshTyping, until - now + 50);
+  if (show) typingTimer = setTimeout(refreshTyping, Math.min(1000, until - now + 50));
 }
 
 // ---- status ---------------------------------------------------------------------
 
 function setConn(s, detail = '') {
   state.connState = s;
-  ui.dot.className = 'dot ' + ({ live: 'on', connecting: 'wait', reconnecting: 'wait', offline: 'off', expired: 'off' }[s] || '');
-  ui.title.textContent = state.user || 'Instinct';
+  ui.mark.className = 'mark ' + ({ live: 'on', connecting: 'wait', reconnecting: 'wait', offline: 'off', expired: 'off' }[s] || '');
+  ui.title.textContent = 'Instinct';
   const sub = {
-    live: state.source ? `Connected · ${state.source}` : 'Connected',
+    live: state.user && state.user !== 'Instinct' ? `Signed in as ${state.user}` : 'Connected',
     connecting: 'Connecting…',
     reconnecting: 'Reconnecting…',
     offline: 'Offline',
@@ -213,9 +312,9 @@ function setConn(s, detail = '') {
 
   ui.banner.hidden = !['reconnecting', 'offline', 'expired'].includes(s) || !ui.gate.hidden;
   ui.bannerAction.hidden = true;
-  if (s === 'reconnecting') ui.bannerText.textContent = 'Connection lost — reconnecting…';
+  if (s === 'reconnecting') ui.bannerText.textContent = 'Connection lost. Reconnecting…';
   if (s === 'offline') {
-    ui.bannerText.textContent = detail || 'Offline — retrying…';
+    ui.bannerText.textContent = detail || 'You are offline. Retrying…';
     showBannerAction('Retry now', reconnect);
   }
   if (s === 'expired') {
@@ -245,7 +344,7 @@ function showGate(message = '') {
   setGateBusy(false);
   ui.title.textContent = 'Instinct';
   ui.subtitle.textContent = 'Not connected';
-  ui.dot.className = 'dot';
+  ui.mark.className = 'mark';
 }
 
 function showChat() {
@@ -323,14 +422,17 @@ function newClientId() {
 }
 
 async function deliver(text, clientId, bubble) {
+  const time = bubble.querySelector('.time');
   bubble.classList.add('pending');
   bubble.classList.remove('failed');
   bubble.querySelector('.retry')?.remove();
+  time.textContent = 'Sending…';
   state.awaitingUntil = Date.now() + 45000;
   refreshTyping();
   try {
     await Send(text, clientId);
     bubble.classList.remove('pending');
+    time.textContent = timeLabel(Date.now());
   } catch (e) {
     state.awaitingUntil = 0;
     refreshTyping();
@@ -338,9 +440,10 @@ async function deliver(text, clientId, bubble) {
     bubble.classList.add('failed');
     const r = document.createElement('button');
     r.className = 'retry';
-    r.textContent = `Not sent — ${errText(e)} · Retry`;
+    time.textContent = `Not sent: ${errText(e)}`;
+    r.textContent = 'Try again';
     r.onclick = () => deliver(text, clientId, bubble);
-    bubble.appendChild(r);
+    bubble.querySelector('.meta').appendChild(r);
   }
 }
 
@@ -348,11 +451,8 @@ function send() {
   const text = ui.input.value.trim();
   if (!text || state.connState !== 'live') return;
   const clientId = newClientId();
-  const bubble = document.createElement('div');
-  bubble.className = 'msg me';
-  const span = document.createElement('span');
-  span.textContent = text;
-  bubble.appendChild(span);
+  const bubble = userTurn(text);
+  bubble.classList.add('fresh');
   state.pending.set(clientId, bubble);
   const day = dayLabel(Date.now());
   if (day !== state.lastDay) {
@@ -360,6 +460,7 @@ function send() {
     state.lastDay = day;
   }
   ui.messages.appendChild(bubble);
+  ui.empty.hidden = true;
   ui.input.value = '';
   autosize();
   scrollToBottom();
@@ -382,7 +483,7 @@ function plain(md) {
 function maybeNotify(m) {
   if (!ui.notifyToggle.checked) return;
   if (!document.hidden && document.hasFocus()) return;
-  Notify(m.kind === 'error' ? 'Instinct — error' : (m.who || 'Instinct'), plain(m.content));
+  Notify(m.kind === 'error' ? 'Instinct error' : (m.who || 'Instinct'), plain(m.content));
 }
 
 // ---- menu -----------------------------------------------------------------------
@@ -403,6 +504,24 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(
 $('reconnectItem').addEventListener('click', reconnect);
 $('signOutItem').addEventListener('click', signOut);
 ui.notifyToggle.addEventListener('change', () => SetNotifications(ui.notifyToggle.checked));
+
+// Appearance: follow the system, or pin light or dark. Remembered on this computer.
+const themes = ['auto', 'light', 'dark'];
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+function applyTheme() {
+  const pref = themes.includes(localStorage.getItem('theme')) ? localStorage.getItem('theme') : 'auto';
+  const dark = pref === 'dark' || (pref === 'auto' && systemDark.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  ui.themeVal.textContent = pref[0].toUpperCase() + pref.slice(1);
+  return pref;
+}
+systemDark.addEventListener('change', applyTheme);
+ui.themeItem.addEventListener('click', (e) => {
+  e.stopPropagation();
+  localStorage.setItem('theme', themes[(themes.indexOf(applyTheme()) + 1) % themes.length]);
+  applyTheme();
+});
+applyTheme();
 
 // A small hello from the person who started this. Click the version five times.
 let eggClicks = 0;
@@ -452,7 +571,7 @@ ui.older.addEventListener('click', async () => {
     prependMessages(res.messages || []);
     ui.older.hidden = !res.hasOlder;
   } catch (e) {
-    ui.older.textContent = `Couldn't load — ${errText(e)}. Try again`;
+    ui.older.textContent = `Couldn't load: ${errText(e)}. Try again`;
     ui.older.disabled = false;
     return;
   }
@@ -479,8 +598,14 @@ EventsOn('instinct:status', (s) => {
 });
 EventsOn('instinct:activity', (a) => {
   const until = a.active ? Date.now() + (a.ttlMs || 30000) : 0;
-  state.activity[a.kind === 'run' ? 'run' : 'typing'] = until;
-  if (!a.active && a.kind === 'run') state.awaitingUntil = 0;
+  const kind = ['run', 'step'].includes(a.kind) ? a.kind : 'typing';
+  if (kind === 'step') {
+    // Steps only count while a turn is under way; stragglers after it ends are ignored.
+    if (Math.max(state.activity.run, state.awaitingUntil) <= Date.now()) return;
+    state.steps += 1;
+  }
+  state.activity[kind] = until;
+  if (!a.active && kind === 'run') { state.awaitingUntil = 0; state.activity.step = 0; }
   refreshTyping();
 });
 EventsOn('menu:reconnect', () => { if (ui.gate.hidden) reconnect(); });
@@ -499,7 +624,7 @@ EventsOn('menu:focus', () => { if (ui.gate.hidden) ui.input.focus(); else ui.con
   }
   ui.notifyToggle.checked = !!b.notifications;
   ui.notifyRow.hidden = !b.canNotify;
-  ui.menuFoot.textContent = `Instinct Desktop ${b.version} · unofficial`;
+  ui.menuFoot.textContent = `Instinct Desktop ${b.version}, unofficial`;
   if (!b.hasSession) {
     showGate('');
     return;

@@ -42,7 +42,7 @@ func TestClassify(t *testing.T) {
 	}{
 		{`{"type":"chat.changed","chatId":"c1","reason":"chat_event_created","channel":"app","latestEventId":"e"}`, actSync},
 		{`{"type":"chat.changed","chatId":"c2","reason":"chat_event_created","channel":"app","latestEventId":"e"}`, actIgnore}, // other chat
-		{`{"type":"chat.changed","chatId":"c1","reason":"chat_event_created","channel":"internal"}`, actIgnore},
+		{`{"type":"chat.changed","chatId":"c1","reason":"chat_event_created","channel":"internal"}`, actActivity},
 		{`{"type":"chat.changed","chatId":"c1","reason":"message_read","channel":"app"}`, actIgnore},
 		{`{"type":"chat.changed","chatId":"c1","reason":"chat_wake_changed"}`, actIgnore},
 		{`{"type":"chat.typing","chatId":"c1","state":"started","expiresInMs":8000}`, actActivity},
@@ -57,6 +57,10 @@ func TestClassify(t *testing.T) {
 	ev, _ := classify(`{"type":"chat.run","state":"started","expiresInMs":5000}`, "c1")
 	if a := activityOf(ev); a.Kind != "run" || !a.Active || a.TTLMs != 5000 {
 		t.Errorf("activity %+v", a)
+	}
+	ev, act := classify(`{"type":"chat.changed","reason":"chat_event_created","channel":"internal","chatId":"c1"}`, "c1")
+	if a := activityOf(ev); act != actActivity || a.Kind != "step" || !a.Active {
+		t.Errorf("internal step: act %v activity %+v", act, a)
 	}
 	ev, _ = classify(`{"type":"chat.typing","state":"started"}`, "c1")
 	if a := activityOf(ev); a.TTLMs != 30000 {
