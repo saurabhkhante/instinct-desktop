@@ -629,6 +629,12 @@ func TestPromptsDraftsThreadsAndLocation(t *testing.T) {
 	if !ok || m.Kind != "draft" || m.Who != "Email to Dana" || m.Content != "Hi Dana" {
 		t.Errorf("draft: %+v", m)
 	}
+	if m, _ = parse(`{"id":"t9","message":{"role":"user","content":"x","threadId":"t9","threadReplyCount":2}}`); m.Replies != 2 {
+		t.Errorf("thread root count: %+v", m)
+	}
+	if m, _ = parse(`{"id":"t10","message":{"role":"user","content":"x","threadId":"t9","threadReplyCount":2}}`); m.Replies != 0 {
+		t.Errorf("count shown on a non-root message: %+v", m)
+	}
 	m, ok = parse(`{"id":"m1","message":{"role":"user","content":"","location":{"lat":12.97,"lng":77.59},
 		"threadId":"t1","threadTitle":"Bengaluru events","replyTo":{"preview":" earlier words "},
 		"attachmentReactions":[{"attachmentIndex":0,"user":null,"instinct":"👀"}]}}`)

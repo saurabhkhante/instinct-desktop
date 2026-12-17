@@ -179,9 +179,10 @@ type historyEvent struct {
 			User     string `json:"user"`
 			Instinct string `json:"instinct"`
 		} `json:"reactions"`
-		ThreadID    string `json:"threadId"`
-		ThreadTitle string `json:"threadTitle"`
-		ReplyTo     *struct {
+		ThreadID         string `json:"threadId"`
+		ThreadTitle      string `json:"threadTitle"`
+		ThreadReplyCount int    `json:"threadReplyCount"`
+		ReplyTo          *struct {
 			Preview   string `json:"preview"`
 			FromAgent bool   `json:"fromAgent"`
 		} `json:"replyTo"`
@@ -300,6 +301,7 @@ type UIMessage struct {
 	Link       *UILink  `json:"link,omitempty"`
 	Thread     string   `json:"thread,omitempty"` // topic Instinct filed this under
 	ThreadID   string   `json:"threadId,omitempty"`
+	Replies    int      `json:"replies,omitempty"` // on the message that starts a thread: how many messages it holds
 	ReplyTo    string   `json:"replyTo,omitempty"` // preview of the message this answers
 	Detail     string   `json:"detail,omitempty"`  // prompt: the longer explanation
 	Options    []string `json:"options,omitempty"` // prompt: the choices offered
@@ -354,7 +356,7 @@ const historyEventFields = `
 		role content clientMessageId readAt
 		reactions { user instinct }
 		linkPreview { url title description imageUrl place { name } }
-		threadId threadTitle replyTo { preview fromAgent } location { lat lng }
+		threadId threadTitle threadReplyCount replyTo { preview fromAgent } location { lat lng }
 		attachmentReactions { user instinct }
 		origin { agentDisplayName }
 		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs }
@@ -397,6 +399,9 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 			}
 		}
 		m.Thread, m.ThreadID = e.Message.ThreadTitle, e.Message.ThreadID
+		if e.ID == e.Message.ThreadID {
+			m.Replies = e.Message.ThreadReplyCount
+		}
 		if e.Message.ReplyTo != nil {
 			m.ReplyTo = strings.TrimSpace(e.Message.ReplyTo.Preview)
 		}

@@ -214,6 +214,12 @@ function filesBlock(files) {
       const au = document.createElement('audio');
       au.controls = true; au.preload = 'none'; au.src = f.url;
       box.appendChild(au);
+    } else if (f.kind === 'video' && f.url) {
+      const v = document.createElement('video');
+      v.controls = true; v.preload = 'metadata'; v.playsInline = true; v.src = f.url;
+      if (f.preview) v.poster = f.preview;
+      v.onerror = () => v.replaceWith(fileChip(f));
+      box.appendChild(v);
     } else {
       box.appendChild(fileChip(f));
     }
@@ -261,7 +267,8 @@ function refreshRead() {
 
 // What a message hangs off: the earlier message it answers, and its topic.
 function decorate(el, m) {
-  if (m.thread) { el.dataset.thread = m.thread; el.dataset.threadId = m.threadId || ''; }
+  if (m.threadId) el.dataset.threadId = m.threadId;
+  if (m.thread) el.dataset.thread = m.thread;
   if (m.content) el.dataset.text = m.content.slice(0, 4000);
   if (m.replyTo) {
     const q = document.createElement('div');
@@ -271,22 +278,63 @@ function decorate(el, m) {
   }
 }
 
-// A small caption where the conversation moves to a new topic. Click to open it.
+// "2 messages ›" under the message that started a thread; opens that thread.
+function threadLink(el, m) {
+  if (!m.replies || !m.threadId) return;
+  const b = document.createElement('button');
+  b.className = 'threadlink';
+  b.textContent = `${m.replies === 1 ? '1 message' : `${m.replies} messages`} ›`;
+  b.onclick = () => openTopic({ id: m.threadId, title: m.thread || 'Thread' });
+  el.appendChild(b);
+}
+
+// Threads read as a thin rail down the side: the thread's name sits at the top
+// of the rail, and every message in that thread hangs off it. Click the name to
+// open the thread on its own.
+const folded = new Set(); // threads folded shut, keyed by their first message here
+
 function refreshTopics() {
-  let prev = '';
-  for (const el of ui.messages.querySelectorAll('.turn')) {
-    const t = el.dataset.thread || '';
-    const show = !!t && t !== prev;
-    let cap = el.querySelector(':scope > .topic');
-    if (show && !cap) {
-      cap = document.createElement('button');
-      cap.className = 'topic';
-      cap.textContent = t;
-      cap.onclick = () => openTopic({ id: el.dataset.threadId, title: t });
-      el.prepend(cap);
-    } else if (!show && cap) cap.remove();
-    el.classList.toggle('topic-start', show);
-    if (t) prev = t;
+  const turns = [...ui.messages.children].filter((el) => el.classList.contains('turn'));
+  const idOf = (el) => (el && el.classList.contains('turn') ? el.dataset.threadId || '' : '');
+  // A thread's name may only be on some of its messages; use whichever has it.
+  const names = {};
+  for (const el of turns) if (el.dataset.thread && el.dataset.threadId) names[el.dataset.threadId] = el.dataset.thread;
+  let i = 0;
+  while (i < turns.length) {
+    const id = idOf(turns[i]);
+    let j = i;
+    while (id && idOf(turns[j + 1]) === id) j++;
+    const run = turns.slice(i, j + 1);
+    const on = !!id && (run.length > 1 || !!names[id]);
+    const key = run[0].dataset.id || '';
+    const shut = on && !!key && folded.has(key);
+    run.forEach((el, k) => {
+      el.classList.toggle('threaded', on);
+      el.classList.toggle('thread-first', on && k === 0);
+      el.classList.toggle('thread-last', on && k === run.length - 1);
+      el.classList.toggle('folded', shut);
+      let cap = el.querySelector(':scope > .topic');
+      if (!(on && k === 0)) { cap?.remove(); return; }
+      if (!cap) {
+        cap = document.createElement('button');
+        cap.className = 'topic';
+        cap.append(document.createElement('span'), document.createElement('span'));
+        cap.lastChild.className = 'topic-count';
+        // Click the name to fold the thread away or bring it back.
+        cap.onclick = () => {
+          const k2 = el.dataset.id || '';
+          if (!k2) return;
+          if (folded.has(k2)) folded.delete(k2); else folded.add(k2);
+          refreshTopics();
+        };
+        el.prepend(cap);
+      }
+      cap.firstChild.textContent = names[id] || 'Thread';
+      cap.lastChild.textContent = shut ? (run.length === 1 ? '1 message' : `${run.length} messages`) : '';
+      cap.setAttribute('aria-expanded', String(!shut));
+      cap.title = shut ? 'Show this thread' : 'Fold this thread away';
+    });
+    i = j + 1;
   }
 }
 
@@ -301,6 +349,7 @@ function userTurn(text, m = {}) {
     bubble.textContent = text;
     el.appendChild(bubble);
   }
+  threadLink(el, m);
   el.appendChild(metaLine(m));
   if (m.readAt) el.dataset.readAt = String(m.readAt);
   if (m.at) el.dataset.at = String(m.at);
@@ -348,6 +397,7 @@ function buildBubble(m) {
       if (m.files?.length) el.appendChild(filesBlock(m.files));
       const meta = metaLine(m);
       setReactions(el, m);
+      threadLink(el, m);
       el.appendChild(meta);
       break;
     }
