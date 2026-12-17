@@ -62,6 +62,7 @@ export namespace main {
 	    at: number;
 	    clientId?: string;
 	    files?: UIFile[];
+	    readAt?: number;
 	
 	    static createFrom(source: any = {}) {
 	        return new UIMessage(source);
@@ -76,6 +77,7 @@ export namespace main {
 	        this.at = source["at"];
 	        this.clientId = source["clientId"];
 	        this.files = this.convertValues(source["files"], UIFile);
+	        this.readAt = source["readAt"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

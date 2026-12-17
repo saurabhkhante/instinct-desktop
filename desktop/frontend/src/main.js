@@ -191,6 +191,31 @@ function metaLine(m) {
   return meta;
 }
 
+// Like the phone app: "Read 4:48 pm" under the most recent message of ours that
+// Instinct has read, and nowhere else.
+function refreshRead() {
+  const mine = [...ui.messages.querySelectorAll('.turn.me')];
+  let last = null;
+  for (const el of mine) if (el.dataset.readAt) last = el;
+  for (const el of mine) {
+    const on = el === last;
+    el.classList.toggle('read', on);
+    let tag = el.querySelector('.readtag');
+    if (on && !tag) {
+      tag = document.createElement('span');
+      tag.className = 'readtag';
+      el.querySelector('.meta').prepend(tag);
+    }
+    if (on) tag.textContent = 'Read';
+    else tag?.remove();
+    const time = el.querySelector('.time');
+    if (time && !el.classList.contains('pending') && !el.classList.contains('failed')) {
+      const at = on ? Number(el.dataset.readAt) : Number(el.dataset.at || 0);
+      if (at) time.textContent = timeLabel(at);
+    }
+  }
+}
+
 function userTurn(text, m = {}) {
   const el = document.createElement('div');
   el.className = 'turn me';
@@ -202,6 +227,8 @@ function userTurn(text, m = {}) {
     el.appendChild(bubble);
   }
   el.appendChild(metaLine(m));
+  if (m.readAt) el.dataset.readAt = String(m.readAt);
+  if (m.at) el.dataset.at = String(m.at);
   return el;
 }
 
@@ -275,7 +302,8 @@ function appendMessages(list, live) {
       b.classList.remove('pending', 'failed');
       b.dataset.id = m.id;
       b.querySelector('.retry')?.remove();
-      if (m.at) b.querySelector('.time').textContent = timeLabel(m.at);
+      if (m.at) { b.querySelector('.time').textContent = timeLabel(m.at); b.dataset.at = String(m.at); }
+      if (m.readAt) b.dataset.readAt = String(m.readAt);
       continue;
     }
     const day = m.at ? dayLabel(m.at) : state.lastDay;
@@ -295,6 +323,7 @@ function appendMessages(list, live) {
   }
   if (gotReply) { state.awaitingUntil = 0; state.activity.typing = 0; }
   ui.empty.hidden = ui.messages.childElementCount > 0;
+  refreshRead();
   refreshTyping();
   if (stick) scrollToBottom();
   else if (live && list.length) ui.jump.hidden = false;
@@ -321,6 +350,7 @@ function prependMessages(list) {
     firstDivider.remove();
   }
   ui.messages.prepend(frag);
+  refreshRead();
   ui.log.scrollTop += ui.log.scrollHeight - before;
 }
 
@@ -505,6 +535,7 @@ async function deliver(text, clientId, bubble, files = []) {
       await Send(text, clientId);
     }
     bubble.classList.remove('pending');
+    bubble.dataset.at = String(Date.now());
     time.textContent = timeLabel(Date.now());
   } catch (e) {
     state.awaitingUntil = 0;
@@ -788,6 +819,13 @@ EventsOn('instinct:status', (s) => {
 });
 EventsOn('instinct:activity', (a) => {
   const until = a.active ? Date.now() + (a.ttlMs || 30000) : 0;
+  if (a.kind === 'read') {
+    // Everything we have sent so far has been read.
+    const sent = [...ui.messages.querySelectorAll('.turn.me:not(.pending):not(.failed)')];
+    const last = sent[sent.length - 1];
+    if (last) { last.dataset.readAt = String(a.at || Date.now()); refreshRead(); }
+    return;
+  }
   const kind = ['run', 'step'].includes(a.kind) ? a.kind : 'typing';
   if (kind === 'step') {
     // Steps only count while a turn is under way; stragglers after it ends are ignored.

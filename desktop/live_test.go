@@ -56,6 +56,14 @@ func TestLiveSmoke(t *testing.T) {
 		t.Fatalf("history: %v", err)
 	}
 	t.Logf("history: %d messages, older=%v", len(msgs), more)
+	read, lastRead := 0, int64(0)
+	for _, m := range msgs {
+		if m.ReadAt > 0 {
+			read++
+			lastRead = m.ReadAt
+		}
+	}
+	t.Logf("read receipts: %d of your messages marked read, latest at %s", read, time.UnixMilli(lastRead).Format(time.Kitchen))
 	if more {
 		older, _, err := c.loadOlder()
 		if err != nil {

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"math/rand/v2"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,13 +41,14 @@ func (p *sseParser) feed(line string) (payload string, ok bool) {
 
 // streamEvent is the union of the event shapes on the client-events stream.
 type streamEvent struct {
-	Type          string  `json:"type"`
-	ChatID        string  `json:"chatId"`
-	Reason        string  `json:"reason"`
-	Channel       string  `json:"channel"`
-	LatestEventID string  `json:"latestEventId"`
-	State         string  `json:"state"`
-	ExpiresInMs   float64 `json:"expiresInMs"`
+	Type          string          `json:"type"`
+	ChatID        string          `json:"chatId"`
+	Reason        string          `json:"reason"`
+	Channel       string          `json:"channel"`
+	LatestEventID string          `json:"latestEventId"`
+	State         string          `json:"state"`
+	ExpiresInMs   float64         `json:"expiresInMs"`
+	ReadAt        json.RawMessage `json:"readAt"`
 }
 
 type streamAction int
@@ -75,6 +77,10 @@ func classify(payload, chatID string) (streamEvent, streamAction) {
 		if ev.Reason == "chat_event_created" && ev.Channel == "internal" {
 			return ev, actActivity
 		}
+		// Instinct has read what we sent.
+		if ev.Reason == "message_read" && ev.Channel == "app" {
+			return ev, actActivity
+		}
 	case "chat.typing", "chat.run":
 		return ev, actActivity
 	}
@@ -83,12 +89,42 @@ func classify(payload, chatID string) (streamEvent, streamAction) {
 
 // Activity tells the UI whether Instinct is working on a reply.
 type Activity struct {
-	Kind   string `json:"kind"` // "typing", "run" or "step"
+	Kind   string `json:"kind"` // "typing", "run", "step" or "read"
 	Active bool   `json:"active"`
 	TTLMs  int64  `json:"ttlMs"`
+	At     int64  `json:"at,omitempty"` // for "read": when, unix ms
+}
+
+// parseTime reads a timestamp the API may send as unix seconds, unix
+// milliseconds or an RFC 3339 string. It returns unix ms, or 0.
+func parseTime(raw json.RawMessage) int64 {
+	s := strings.Trim(strings.TrimSpace(string(raw)), `"`)
+	if s == "" || s == "null" {
+		return 0
+	}
+	if f, err := strconv.ParseFloat(s, 64); err == nil {
+		if f <= 0 {
+			return 0
+		}
+		if f < 1e11 { // seconds
+			return int64(f * 1000)
+		}
+		return int64(f)
+	}
+	if t, err := time.Parse(time.RFC3339Nano, s); err == nil {
+		return t.UnixMilli()
+	}
+	return 0
 }
 
 func activityOf(ev streamEvent) Activity {
+	if ev.Type == "chat.changed" && ev.Reason == "message_read" {
+		at := parseTime(ev.ReadAt)
+		if at == 0 {
+			at = time.Now().UnixMilli()
+		}
+		return Activity{Kind: "read", Active: true, At: at}
+	}
 	if ev.Type == "chat.changed" { // an internal step, see classify
 		return Activity{Kind: "step", Active: true, TTLMs: 20_000}
 	}
@@ -129,9 +165,10 @@ type historyEvent struct {
 	Type      string `json:"type"`
 	CreatedAt int64  `json:"createdAt"`
 	Message   *struct {
-		Role            string `json:"role"`
-		Content         string `json:"content"`
-		ClientMessageID string `json:"clientMessageId"`
+		Role            string          `json:"role"`
+		Content         string          `json:"content"`
+		ClientMessageID string          `json:"clientMessageId"`
+		ReadAt          json.RawMessage `json:"readAt"`
 		Origin          *struct {
 			AgentDisplayName string `json:"agentDisplayName"`
 		} `json:"origin"`
@@ -165,6 +202,7 @@ type UIMessage struct {
 	At       int64    `json:"at"` // unix ms
 	ClientID string   `json:"clientId,omitempty"`
 	Files    []UIFile `json:"files,omitempty"`
+	ReadAt   int64    `json:"readAt,omitempty"` // unix ms; when Instinct read a message of ours
 }
 
 // UIFile is an attachment on a message. URLs are short-lived signed links.
@@ -196,7 +234,7 @@ func fileKind(kind, mimeType string) string {
 const historyEventFields = `
 	id type createdAt
 	message {
-		role content clientMessageId
+		role content clientMessageId readAt
 		origin { agentDisplayName }
 		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs }
 	}
@@ -231,6 +269,7 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 		case "user", "human":
 			m.Kind = "user"
 			m.ClientID = e.Message.ClientMessageID
+			m.ReadAt = parseTime(e.Message.ReadAt)
 		default:
 			m.Kind = "assistant"
 			m.Who = "Instinct"

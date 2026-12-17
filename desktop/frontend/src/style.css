@@ -189,7 +189,9 @@ button { font: inherit; color: inherit; }
 /* the time shows once per run of messages, under the last one */
 .turn.me:has(+ .turn.me) .meta, .turn.bot:has(+ .turn.bot) .meta { display: none; }
 .turn.me:has(+ .turn.me):hover .meta, .turn.bot:has(+ .turn.bot):hover .meta,
-.turn.pending .meta, .turn.failed .meta { display: flex; }
+.turn.pending .meta, .turn.failed .meta, .turn.me.read:has(+ .turn.me) .meta { display: flex; }
+.meta { gap: 5px; }
+.readtag { font-weight: 650; color: var(--ink-2); }
 .turn.failed .meta { color: var(--err); }
 .meta button { background: none; border: none; padding: 0; cursor: pointer; color: inherit; font-size: inherit; }
 .meta button:hover { color: var(--ink); text-decoration: underline; }

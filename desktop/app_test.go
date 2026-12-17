@@ -45,7 +45,7 @@ func TestClassify(t *testing.T) {
 		{`{"type":"chat.changed","chatId":"c1","reason":"chat_event_created","channel":"app","latestEventId":"e"}`, actSync},
 		{`{"type":"chat.changed","chatId":"c2","reason":"chat_event_created","channel":"app","latestEventId":"e"}`, actIgnore}, // other chat
 		{`{"type":"chat.changed","chatId":"c1","reason":"chat_event_created","channel":"internal"}`, actActivity},
-		{`{"type":"chat.changed","chatId":"c1","reason":"message_read","channel":"app"}`, actIgnore},
+		{`{"type":"chat.changed","chatId":"c1","reason":"message_read","channel":"app"}`, actActivity},
 		{`{"type":"chat.changed","chatId":"c1","reason":"chat_wake_changed"}`, actIgnore},
 		{`{"type":"chat.typing","chatId":"c1","state":"started","expiresInMs":8000}`, actActivity},
 		{`{"type":"chat.run","chatId":"c1","state":"stopped"}`, actActivity},
@@ -63,6 +63,15 @@ func TestClassify(t *testing.T) {
 	ev, act := classify(`{"type":"chat.changed","reason":"chat_event_created","channel":"internal","chatId":"c1"}`, "c1")
 	if a := activityOf(ev); act != actActivity || a.Kind != "step" || !a.Active {
 		t.Errorf("internal step: act %v activity %+v", act, a)
+	}
+	ev, _ = classify(`{"type":"chat.changed","reason":"message_read","channel":"app","readAt":"2026-12-17T11:18:00Z"}`, "c1")
+	if a := activityOf(ev); a.Kind != "read" || a.At != 1797506280000 {
+		t.Errorf("read receipt: %+v", a)
+	}
+	for raw, want := range map[string]int64{`1797506280`: 1797506280000, `1797506280000`: 1797506280000, `"2026-12-17T11:18:00Z"`: 1797506280000, `null`: 0, ``: 0, `"x"`: 0} {
+		if got := parseTime(json.RawMessage(raw)); got != want {
+			t.Errorf("parseTime(%s) = %d, want %d", raw, got, want)
+		}
 	}
 	ev, _ = classify(`{"type":"chat.typing","state":"started"}`, "c1")
 	if a := activityOf(ev); a.TTLMs != 30000 {

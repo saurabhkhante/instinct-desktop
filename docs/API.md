@@ -138,3 +138,6 @@ screenUrl durationMs }`. The URLs are signed and expire.
 The stream also reports hidden work: `chat.changed` with `reason: "chat_event_created"` and
 `channel: "internal"` fires once per behind-the-scenes step. The desktop app counts these for its
 "Working on it, N steps" line; their content is not readable through the app channel.
+
+Read receipts: each of your messages in history has `message.readAt`, and the stream sends
+`chat.changed` with `reason: "message_read"`, `channel: "app"` and `readAt` when Instinct reads one.
