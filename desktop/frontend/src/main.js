@@ -689,7 +689,7 @@ ui.themeItem.addEventListener('click', (e) => {
 applyTheme();
 // Layout: a normal window, or a slim panel docked to a screen edge that stays on top.
 const layouts = ['window', 'right', 'left'];
-const layoutNames = { window: 'Window', right: 'Docked right', left: 'Docked left' };
+const layoutNames = { window: 'Window', right: 'Docked right', left: 'Docked left', menubar: 'Under menu bar icon' };
 function showLayout(l) {
   state.layout = layouts.includes(l) ? l : 'window';
   ui.layoutVal.textContent = layoutNames[state.layout];
@@ -807,6 +807,7 @@ EventsOn('menu:focus', () => { if (ui.gate.hidden) ui.input.focus(); else ui.con
   ui.notifyToggle.checked = !!b.notifications;
   ui.notifyRow.hidden = !b.canNotify;
   ui.menuFoot.textContent = `Instinct Desktop ${b.version}, unofficial`;
+  if (b.canMenubar) layouts.splice(1, 0, 'menubar');
   showLayout(b.layout);
   if (b.hotkey) { ui.hotkeyNote.textContent = `Show or hide from anywhere: ${b.hotkey}`; ui.hotkeyNote.hidden = false; }
   ui.input.value = localStorage.getItem('draft') || '';

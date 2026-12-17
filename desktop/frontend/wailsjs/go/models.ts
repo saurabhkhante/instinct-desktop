@@ -8,6 +8,7 @@ export namespace main {
 	    version: string;
 	    layout: string;
 	    hotkey: string;
+	    canMenubar: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Boot(source);
@@ -22,6 +23,7 @@ export namespace main {
 	        this.version = source["version"];
 	        this.layout = source["layout"];
 	        this.hotkey = source["hotkey"];
+	        this.canMenubar = source["canMenubar"];
 	    }
 	}
 	export class UIFile {

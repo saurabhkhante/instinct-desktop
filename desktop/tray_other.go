@@ -11,3 +11,8 @@ func setupTray(*App) {}
 const globalHotkey = ""
 
 func hideApp(a *App) { wruntime.WindowMinimise(a.ctx) }
+
+const canMenubar = false
+
+func placeUnderTray()    {}
+func normalWindowLevel() {}

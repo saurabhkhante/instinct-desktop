@@ -10,6 +10,8 @@ void instinctSetupTray(void);
 void instinctActivate(void);
 int instinctIsFrontmost(void);
 void instinctHideApp(void);
+void instinctPlaceUnderTray(int width, int height);
+void instinctNormalLevel(void);
 */
 import "C"
 
@@ -25,6 +27,7 @@ const (
 	trayShow      = 1
 	trayReconnect = 2
 	trayQuit      = 3
+	trayClick     = 4
 	trayHotKey    = 100
 )
 
@@ -54,7 +57,7 @@ func handleTray(action int) {
 		wruntime.EventsEmit(a.ctx, "menu:reconnect")
 	case trayQuit:
 		wruntime.Quit(a.ctx)
-	case trayHotKey:
+	case trayHotKey, trayClick:
 		if C.instinctIsFrontmost() == 1 {
 			C.instinctHideApp()
 			return
@@ -68,7 +71,23 @@ const globalHotkey = "⌃⌥I"
 
 func hideApp(a *App) { C.instinctHideApp() }
 
+// canMenubar: this platform can drop the chat down under a menu-bar icon.
+const canMenubar = true
+
+const (
+	menubarWidth  = 380
+	menubarHeight = 580
+)
+
+func placeUnderTray()    { C.instinctPlaceUnderTray(menubarWidth, menubarHeight) }
+func normalWindowLevel() { C.instinctNormalLevel() }
+
 func showWindow(a *App) {
+	if a.store.settings().Panel == "menubar" {
+		wruntime.WindowUnminimise(a.ctx)
+		placeUnderTray()
+		return
+	}
 	wruntime.WindowUnminimise(a.ctx)
 	wruntime.Show(a.ctx)
 	C.instinctActivate()

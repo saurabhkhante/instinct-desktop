@@ -123,6 +123,7 @@ type Boot struct {
 	Version       string `json:"version"`
 	Layout        string `json:"layout"` // "window", "right" or "left"
 	Hotkey        string `json:"hotkey"` // global show/hide shortcut, if this platform has one
+	CanMenubar    bool   `json:"canMenubar"`
 }
 
 func (a *App) Boot() Boot {
@@ -133,8 +134,9 @@ func (a *App) Boot() Boot {
 		Version:       Version,
 		Layout:        "window",
 		Hotkey:        globalHotkey,
+		CanMenubar:    canMenubar,
 	}
-	if p := a.store.settings().Panel; p != "" {
+	if p := a.store.settings().Panel; p != "" && (p != "menubar" || canMenubar) {
 		b.Layout = p
 	}
 	if ss != nil {
@@ -343,10 +345,11 @@ const (
 	panelMargin = 10
 )
 
-// SetLayout switches between "window", "right" and "left" and remembers it.
+// SetLayout switches between "window", "right", "left" and (on macOS)
+// "menubar", and remembers it.
 func (a *App) SetLayout(layout string) string {
 	side := ""
-	if layout == "right" || layout == "left" {
+	if layout == "right" || layout == "left" || (layout == "menubar" && canMenubar) {
 		side = layout
 	}
 	prev := a.store.settings().Panel
@@ -366,8 +369,17 @@ func (a *App) SetLayout(layout string) string {
 
 func (a *App) applyLayout(side string) {
 	ctx := a.ctx
+	if side == "menubar" {
+		if !canMenubar {
+			side = ""
+		} else {
+			placeUnderTray()
+			return
+		}
+	}
 	if side == "" {
 		wruntime.WindowSetAlwaysOnTop(ctx, false)
+		normalWindowLevel()
 		w := a.store.settings().Window
 		if w.Saved && w.Width >= 380 && w.Height >= 480 && onSomeScreen(ctx, w) {
 			wruntime.WindowSetSize(ctx, w.Width, w.Height)

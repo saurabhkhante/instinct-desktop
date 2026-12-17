@@ -9,12 +9,28 @@
 
 @interface InstinctTrayTarget : NSObject
 - (void)act:(id)sender;
-@end
-@implementation InstinctTrayTarget
-- (void)act:(id)sender { goTrayAction((int)[sender tag]); }
+- (void)click:(id)sender;
 @end
 
 static NSStatusItem *instinctItem;
+static NSMenu *instinctMenu;
+
+@implementation InstinctTrayTarget
+- (void)act:(id)sender { goTrayAction((int)[sender tag]); }
+// Left click opens the chat; right click (or control-click) shows the menu.
+- (void)click:(id)sender {
+	NSEvent *e = [NSApp currentEvent];
+	BOOL wantsMenu = e.type == NSEventTypeRightMouseUp || (e.modifierFlags & NSEventModifierFlagControl);
+	if (wantsMenu) {
+		instinctItem.menu = instinctMenu;
+		[instinctItem.button performClick:nil];
+		instinctItem.menu = nil;
+		return;
+	}
+	goTrayAction(4);
+}
+@end
+
 static InstinctTrayTarget *instinctTarget;
 static EventHotKeyRef instinctHotKey;
 
@@ -37,21 +53,25 @@ void instinctSetupTray(void) {
 		if (instinctItem != nil) return;
 		instinctTarget = [InstinctTrayTarget new];
 		instinctItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
-		NSImage *img = [NSImage imageWithSystemSymbolName:@"bubble.left.and.bubble.right.fill" accessibilityDescription:@"Instinct"];
+		NSImage *img = [NSImage imageWithSystemSymbolName:@"sparkle" accessibilityDescription:@"Instinct"];
+		if (img == nil) img = [NSImage imageWithSystemSymbolName:@"bubble.left.fill" accessibilityDescription:@"Instinct"];
 		if (img != nil) {
 			[img setTemplate:YES];
 			instinctItem.button.image = img;
 		} else {
 			instinctItem.button.title = @"Instinct";
 		}
-		instinctItem.button.toolTip = @"Instinct Desktop";
+		instinctItem.button.toolTip = @"Instinct (right-click for more)";
+		instinctItem.button.target = instinctTarget;
+		instinctItem.button.action = @selector(click:);
+		[instinctItem.button sendActionOn:NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp];
 
 		NSMenu *m = [NSMenu new];
 		[m addItem:instinctMenuItem(@"Show Instinct", 1, @"i", NSEventModifierFlagControl | NSEventModifierFlagOption)];
 		[m addItem:instinctMenuItem(@"Reconnect", 2, @"", 0)];
 		[m addItem:[NSMenuItem separatorItem]];
 		[m addItem:instinctMenuItem(@"Quit Instinct Desktop", 3, @"q", NSEventModifierFlagCommand)];
-		instinctItem.menu = m;
+		instinctMenu = m;
 
 		EventTypeSpec spec = { kEventClassKeyboard, kEventHotKeyPressed };
 		InstallApplicationEventHandler(&instinctHotKeyHandler, 1, &spec, NULL, NULL);
@@ -80,5 +100,61 @@ int instinctIsFrontmost(void) {
 void instinctHideApp(void) {
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[NSApp hide:nil];
+	});
+}
+
+// The chat window (not the status item's own window).
+static NSWindow *instinctChatWindow(void) {
+	for (NSWindow *w in [NSApp windows]) {
+		if ((w.styleMask & NSWindowStyleMaskTitled) && w.contentView != nil && w.canBecomeKeyWindow) return w;
+	}
+	return nil;
+}
+
+// Drops the chat window down under the menu-bar icon, like a popover, and
+// keeps it above other windows. Right after launch the icon has no position
+// yet, so wait briefly and try again.
+static void instinctPlace(int width, int height, int triesLeft) {
+	NSWindow *w = instinctChatWindow();
+	NSWindow *anchor = instinctItem.button.window;
+	NSScreen *screen = anchor.screen ?: [NSScreen mainScreen];
+	NSRect vis = screen.visibleFrame;
+	BOOL anchored = anchor != nil && anchor.frame.size.width > 0 && NSMinY(anchor.frame) > NSMidY(vis);
+	if ((w == nil || !anchored) && triesLeft > 0) {
+		dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+			instinctPlace(width, height, triesLeft - 1);
+		});
+		return;
+	}
+	if (w == nil) return;
+	if (w.styleMask & NSWindowStyleMaskFullScreen) [w toggleFullScreen:nil];
+	CGFloat h = MIN((CGFloat)height, vis.size.height - 16);
+	CGFloat x = NSMaxX(vis) - width - 8;
+	CGFloat top = NSMaxY(vis) - 6;
+	if (anchored) {
+		x = NSMidX(anchor.frame) - width / 2.0;
+		top = MIN(top, NSMinY(anchor.frame) - 6);
+	}
+	x = MAX(NSMinX(vis) + 8, MIN(x, NSMaxX(vis) - width - 8));
+	[w setFrame:NSMakeRect(x, top - h, width, h) display:YES animate:NO];
+	[w setLevel:NSFloatingWindowLevel];
+	// Come to whichever desktop is showing, including over a full-screen app.
+	w.collectionBehavior = NSWindowCollectionBehaviorMoveToActiveSpace | NSWindowCollectionBehaviorFullScreenAuxiliary;
+	[NSApp unhide:nil];
+	[w makeKeyAndOrderFront:nil];
+	[NSApp activateIgnoringOtherApps:YES];
+}
+
+void instinctPlaceUnderTray(int width, int height) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		instinctPlace(width, height, 8);
+	});
+}
+
+void instinctNormalLevel(void) {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		NSWindow *w = instinctChatWindow();
+		[w setLevel:NSNormalWindowLevel];
+		w.collectionBehavior = NSWindowCollectionBehaviorDefault | NSWindowCollectionBehaviorFullScreenPrimary;
 	});
 }
