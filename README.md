@@ -10,6 +10,20 @@ own** Instinct login.
 
 <!-- Add a screenshot here: docs/screenshot.png -->
 
+## Why this exists
+
+Instinct lives on the phone. Most of the day is spent at a computer, and picking up the phone to
+ask something, paste a link or drop a file breaks the flow. There was no desktop app, so this one
+started as a weekend experiment: could the same conversation sit in a small window or the menu bar?
+
+It could. The app signs in with the session your browser already has, and shows what the phone
+shows: replies as they arrive, read receipts, reactions, threads and topics, attachments, voice
+notes, link previews and the prompts Instinct asks you to answer.
+
+It was built in the open with an AI coding assistant, by reading how the official apps talk to
+Instinct and matching it one feature at a time. The full story, including the mistakes, is in
+[`docs/HOW-WE-BUILT-IT.md`](docs/HOW-WE-BUILT-IT.md).
+
 ## Download
 
 Get the latest build from the [**Releases**](../../releases/latest) page:
@@ -85,6 +99,7 @@ python3 -m venv .venv && .venv/bin/pip install -r cli/requirements.txt
 ## How it works
 
 [`docs/API.md`](docs/API.md) documents the API. [`desktop/README.md`](desktop/README.md) explains the code.
+[`docs/HOW-WE-BUILT-IT.md`](docs/HOW-WE-BUILT-IT.md) tells how it was built and what we learned.
 
 ## Contributing
 
