@@ -168,6 +168,14 @@ button { font: inherit; color: inherit; }
   overflow-wrap: anywhere; user-select: text;
 }
 .turn.bot .md.bare { padding: 0; background: none; box-shadow: none; }
+.turn.bot .md:not(.bare) { position: relative; padding-right: 38px; }
+.copy {
+  position: absolute; right: 7px; bottom: 7px; width: 24px; height: 24px; border-radius: 8px;
+  display: grid; place-items: center; border: none; background: transparent; cursor: pointer;
+  color: var(--ink-3); transition: color .12s, background .12s;
+}
+.copy svg { width: 14px; height: 14px; }
+.copy:hover { color: var(--ink); background: var(--sunk); }
 /* bubbles in a run tuck together; only the last keeps its tail */
 .turn.me:has(+ .turn.me) .bubble { border-bottom-right-radius: 20px; }
 .turn.bot:has(+ .turn.bot) .md { border-bottom-left-radius: 20px; }
@@ -182,8 +190,6 @@ button { font: inherit; color: inherit; }
 .turn.me:has(+ .turn.me) .meta, .turn.bot:has(+ .turn.bot) .meta { display: none; }
 .turn.me:has(+ .turn.me):hover .meta, .turn.bot:has(+ .turn.bot):hover .meta,
 .turn.pending .meta, .turn.failed .meta { display: flex; }
-.meta button { opacity: 0; transition: opacity .12s; }
-.turn:hover .meta button, .turn:focus-within .meta button, .turn.failed .meta button { opacity: 1; }
 .turn.failed .meta { color: var(--err); }
 .meta button { background: none; border: none; padding: 0; cursor: pointer; color: inherit; font-size: inherit; }
 .meta button:hover { color: var(--ink); text-decoration: underline; }
