@@ -1,0 +1,141 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"testing"
+	"time"
+)
+
+// TestLiveSmoke checks the real API, read-only: auth, history, catch-up and a
+// few seconds of the event stream. It never sends a message.
+//
+//	INSTINCT_LIVE=1 INSTINCT_COOKIE='<__Host-instinct_session value or Cookie header>' go test -run Live -v
+//
+// INSTINCT_SESSION_FILE may instead point at the CLI client's secrets/session.json.
+func TestLiveSmoke(t *testing.T) {
+	if os.Getenv("INSTINCT_LIVE") == "" {
+		t.Skip("set INSTINCT_LIVE=1 to run against the real API")
+	}
+	cookies := parseCookieInput(os.Getenv("INSTINCT_COOKIE"))
+	if f := os.Getenv("INSTINCT_SESSION_FILE"); cookies == nil && f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct {
+			Cookies []struct{ Name, Value string } `json:"cookies"`
+		}
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		cookies = map[string]string{}
+		for _, c := range s.Cookies {
+			cookies[c.Name] = c.Value
+		}
+	}
+	if cookies == nil {
+		t.Fatal("no cookie: set INSTINCT_COOKIE or INSTINCT_SESSION_FILE")
+	}
+	api, err := newAPIClient(cookies, func(map[string]string) { t.Log("server rotated the session cookie") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	c := newConn(context.Background(), api, rec)
+	defer c.close()
+	if err := c.authenticate(); err != nil {
+		t.Fatalf("authenticate: %v", err)
+	}
+	t.Logf("signed in as %q, chat %s", c.user, c.chatID)
+	msgs, more, err := c.loadRecent()
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	t.Logf("history: %d messages, older=%v", len(msgs), more)
+	if more {
+		older, _, err := c.loadOlder()
+		if err != nil {
+			t.Fatalf("older: %v", err)
+		}
+		t.Logf("older page: %d messages", len(older))
+	}
+	if err := c.catchUp(); err != nil {
+		t.Fatalf("catch-up: %v", err)
+	}
+	go c.run()
+	waitFor(t, "stream to go live", func() bool {
+		st, _, _ := rec.snapshot()
+		for _, s := range st {
+			if s == "live" {
+				return true
+			}
+		}
+		return false
+	})
+	time.Sleep(3 * time.Second)
+	st, _, _ := rec.snapshot()
+	t.Logf("statuses: %v", st)
+}
+
+// TestLiveSend sends ONE real message and waits for Instinct's reply through
+// the event stream. Opt-in only:
+//
+//	INSTINCT_LIVE_SEND=1 INSTINCT_COOKIE='…' go test -run LiveSend -v
+func TestLiveSend(t *testing.T) {
+	if os.Getenv("INSTINCT_LIVE_SEND") == "" {
+		t.Skip("set INSTINCT_LIVE_SEND=1 to send a real message")
+	}
+	cookies := parseCookieInput(os.Getenv("INSTINCT_COOKIE"))
+	if f := os.Getenv("INSTINCT_SESSION_FILE"); cookies == nil && f != "" {
+		b, _ := os.ReadFile(f)
+		var s struct {
+			Cookies []struct{ Name, Value string } `json:"cookies"`
+		}
+		_ = json.Unmarshal(b, &s)
+		cookies = map[string]string{}
+		for _, c := range s.Cookies {
+			cookies[c.Name] = c.Value
+		}
+	}
+	api, err := newAPIClient(cookies, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recorder{}
+	c := newConn(context.Background(), api, rec)
+	defer c.close()
+	if err := c.authenticate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.loadRecent(); err != nil {
+		t.Fatal(err)
+	}
+	go c.run()
+	waitFor(t, "stream live", func() bool { st, _, _ := rec.snapshot(); return len(st) > 0 && st[len(st)-1] == "live" })
+	cid := randHex(16)
+	if err := c.send("test from Instinct Desktop", cid); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	deadline := time.Now().Add(90 * time.Second)
+	var echoed, replied bool
+	for time.Now().Before(deadline) && !(echoed && replied) {
+		_, msgs, _ := rec.snapshot()
+		for _, m := range msgs {
+			if m.Kind == "user" && m.ClientID == cid {
+				echoed = true
+			}
+			if echoed && m.Kind == "assistant" {
+				replied = true
+				t.Logf("reply from %s: %.120s", m.Who, m.Content)
+			}
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	_, _, acts := rec.snapshot()
+	t.Logf("echo=%v reply=%v activity events=%d", echoed, replied, len(acts))
+	if !echoed || !replied {
+		t.Fatal("didn't see the echo and a reply within 90s")
+	}
+}

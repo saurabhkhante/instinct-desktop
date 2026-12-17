@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://localhost:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'"/>
+    <title>Instinct</title>
+</head>
+<body>
+<div id="app">
+    <header id="bar">
+        <div class="dot" id="dot" aria-hidden="true"></div>
+        <div class="titles">
+            <div class="title" id="title">Instinct</div>
+            <div class="subtitle" id="subtitle"></div>
+        </div>
+        <div class="menu-wrap" id="menuWrap" hidden>
+            <button class="icon-btn" id="menuBtn" aria-label="Menu" aria-haspopup="true" aria-expanded="false">⋯</button>
+            <div class="menu" id="menu" role="menu" hidden>
+                <label class="menu-item toggle" id="notifyRow">
+                    <span>Notifications</span>
+                    <input type="checkbox" id="notifyToggle"/>
+                </label>
+                <button class="menu-item" id="reconnectItem" role="menuitem">Reconnect <kbd>⌘R</kbd></button>
+                <button class="menu-item danger" id="signOutItem" role="menuitem">Sign out</button>
+                <div class="menu-foot" id="menuFoot"></div>
+            </div>
+        </div>
+    </header>
+
+    <div id="banner" class="banner" hidden>
+        <span id="bannerText"></span>
+        <button id="bannerAction" class="link-btn" hidden></button>
+    </div>
+
+    <main id="log" aria-live="polite">
+        <button id="older" class="older" hidden>Load earlier messages</button>
+        <div id="messages"></div>
+        <div id="typing" class="msg bot typing" hidden aria-label="Instinct is typing"><span></span><span></span><span></span></div>
+    </main>
+
+    <button id="jump" class="jump" hidden>New messages ↓</button>
+
+    <section id="gate" hidden>
+        <div class="gate-card">
+            <div class="gate-title">Instinct, on your desktop</div>
+            <div class="gate-sub">Uses the Instinct session you're already signed into in your browser
+                (Chrome, Arc, Brave, Edge, Vivaldi). No password is typed here.</div>
+            <button class="primary" id="connectBtn">Connect</button>
+            <div class="gate-err" id="gateErr" role="alert"></div>
+
+            <button class="link-btn" id="pasteToggle">Paste a session cookie instead</button>
+            <div id="pastePanel" class="paste" hidden>
+                <ol>
+                    <li>Open <b>app.instinct.com</b> in your browser, signed in.</li>
+                    <li>Open DevTools → <b>Application</b> → <b>Cookies</b> → <b>https://api.instinct.com</b>.</li>
+                    <li>Copy the value of <code>__Host-instinct_session</code> and paste it below.</li>
+                </ol>
+                <textarea id="pasteInput" rows="3" placeholder="Session cookie value" spellcheck="false" autocomplete="off"></textarea>
+                <button class="secondary" id="pasteBtn">Connect with cookie</button>
+            </div>
+            <div class="gate-foot">Unofficial client — not affiliated with or endorsed by Instinct.<br/>
+                Your session stays on this computer, in the system keychain.</div>
+        </div>
+    </section>
+
+    <footer id="composer" hidden>
+        <textarea id="input" rows="1" placeholder="Message Instinct…" autocomplete="off" aria-label="Message"></textarea>
+        <button class="send" id="send" aria-label="Send">↑</button>
+    </footer>
+</div>
+<script src="./src/main.js" type="module"></script>
+</body>
+</html>

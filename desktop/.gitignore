@@ -1,0 +1,9 @@
+# build output
+build/bin
+/instinct-desktop
+/Instinct Desktop
+*.exe
+*.dmg
+frontend/dist
+node_modules
+frontend/package.json.md5

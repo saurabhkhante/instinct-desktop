@@ -1,0 +1,6 @@
+# your saved CLI session: never commit
+secrets/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Instinct Desktop",
+  "outputfilename": "Instinct Desktop",
+  "frontend:install": "npm ci",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "Instinct Desktop contributors",
+    "email": ""
+  },
+  "info": {
+    "companyName": "Instinct Desktop contributors",
+    "productName": "Instinct Desktop",
+    "productVersion": "1.0.0",
+    "copyright": "© 2026 Instinct Desktop contributors. MIT licensed. Unofficial; not affiliated with Instinct.",
+    "comments": "Unofficial open-source desktop client for Instinct"
+  }
+}

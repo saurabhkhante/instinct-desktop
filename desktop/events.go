@@ -1,0 +1,238 @@
+package main
+
+import (
+	"encoding/json"
+	"math/rand/v2"
+	"strings"
+	"time"
+)
+
+// ---- SSE parsing --------------------------------------------------------------
+
+// sseParser turns stream lines into complete event payloads, following the
+// SSE rules: "data:" lines accumulate until a blank line; ":" lines are comments.
+type sseParser struct {
+	data []string
+}
+
+// feed takes one line (without its newline) and returns a payload when an
+// event is complete.
+func (p *sseParser) feed(line string) (payload string, ok bool) {
+	line = strings.TrimSuffix(line, "\r")
+	if line == "" {
+		if len(p.data) == 0 {
+			return "", false
+		}
+		payload = strings.Join(p.data, "\n")
+		p.data = p.data[:0]
+		return payload, true
+	}
+	if strings.HasPrefix(line, ":") {
+		return "", false
+	}
+	field, value, _ := strings.Cut(line, ":")
+	value = strings.TrimPrefix(value, " ")
+	if field == "data" {
+		p.data = append(p.data, value)
+	}
+	return "", false
+}
+
+// streamEvent is the union of the event shapes on the client-events stream.
+type streamEvent struct {
+	Type          string  `json:"type"`
+	ChatID        string  `json:"chatId"`
+	Reason        string  `json:"reason"`
+	Channel       string  `json:"channel"`
+	LatestEventID string  `json:"latestEventId"`
+	State         string  `json:"state"`
+	ExpiresInMs   float64 `json:"expiresInMs"`
+}
+
+type streamAction int
+
+const (
+	actIgnore   streamAction = iota
+	actSync                  // new conversation events: fetch them
+	actActivity              // typing / turn running changed
+)
+
+func classify(payload, chatID string) (streamEvent, streamAction) {
+	var ev streamEvent
+	if json.Unmarshal([]byte(payload), &ev) != nil {
+		return ev, actIgnore
+	}
+	if ev.ChatID != "" && chatID != "" && ev.ChatID != chatID {
+		return ev, actIgnore
+	}
+	switch ev.Type {
+	case "chat.changed":
+		if ev.Reason == "chat_event_created" && ev.Channel == "app" {
+			return ev, actSync
+		}
+	case "chat.typing", "chat.run":
+		return ev, actActivity
+	}
+	return ev, actIgnore
+}
+
+// Activity tells the UI whether Instinct is working on a reply.
+type Activity struct {
+	Kind   string `json:"kind"` // "typing" or "run"
+	Active bool   `json:"active"`
+	TTLMs  int64  `json:"ttlMs"`
+}
+
+func activityOf(ev streamEvent) Activity {
+	kind := "typing"
+	if ev.Type == "chat.run" {
+		kind = "run"
+	}
+	ttl := int64(ev.ExpiresInMs)
+	if ttl <= 0 || ttl > 120_000 {
+		ttl = 30_000
+	}
+	return Activity{Kind: kind, Active: ev.State == "started", TTLMs: ttl}
+}
+
+// ---- reconnect backoff ---------------------------------------------------------
+
+// backoff returns the wait before reconnect attempt n (1-based): exponential
+// from 1s, capped at 60s, with ±20% jitter.
+func backoff(n int) time.Duration {
+	if n < 1 {
+		n = 1
+	}
+	d := time.Second
+	for i := 1; i < n && d < 60*time.Second; i++ {
+		d *= 2
+	}
+	if d > 60*time.Second {
+		d = 60 * time.Second
+	}
+	j := 0.8 + rand.Float64()*0.4
+	return time.Duration(float64(d) * j)
+}
+
+// ---- history events -> UI messages ----------------------------------------------
+
+type historyEvent struct {
+	ID        string `json:"id"`
+	Type      string `json:"type"`
+	CreatedAt int64  `json:"createdAt"`
+	Message   *struct {
+		Role            string `json:"role"`
+		Content         string `json:"content"`
+		ClientMessageID string `json:"clientMessageId"`
+		Origin          *struct {
+			AgentDisplayName string `json:"agentDisplayName"`
+		} `json:"origin"`
+		Attachments []struct {
+			Kind     string `json:"kind"`
+			Filename string `json:"filename"`
+		} `json:"attachments"`
+	} `json:"message"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+	ToolInvocation *struct {
+		ToolName string `json:"toolName"`
+	} `json:"toolInvocation"`
+}
+
+// UIMessage is what the frontend renders.
+type UIMessage struct {
+	ID       string `json:"id"`
+	Kind     string `json:"kind"` // user | assistant | tool | error
+	Who      string `json:"who,omitempty"`
+	Content  string `json:"content"`
+	At       int64  `json:"at"` // unix ms
+	ClientID string `json:"clientId,omitempty"`
+}
+
+const historyEventFields = `
+	id type createdAt
+	message {
+		role content clientMessageId
+		origin { agentDisplayName }
+		attachments { kind filename }
+	}
+	error { message }
+	toolInvocation { toolName }`
+
+func toUIMessage(e historyEvent) (UIMessage, bool) {
+	m := UIMessage{ID: e.ID, At: e.CreatedAt * 1000}
+	switch {
+	case e.Message != nil:
+		content := strings.TrimSpace(e.Message.Content)
+		for _, a := range e.Message.Attachments {
+			label := a.Filename
+			if label == "" {
+				label = strings.ToLower(a.Kind)
+			}
+			if label == "" {
+				label = "file"
+			}
+			if content != "" {
+				content += "\n"
+			}
+			content += "📎 " + label
+		}
+		if content == "" {
+			return m, false
+		}
+		m.Content = content
+		switch strings.ToLower(e.Message.Role) {
+		case "user", "human":
+			m.Kind = "user"
+			m.ClientID = e.Message.ClientMessageID
+		default:
+			m.Kind = "assistant"
+			m.Who = "Instinct"
+			if e.Message.Origin != nil && e.Message.Origin.AgentDisplayName != "" {
+				m.Who = e.Message.Origin.AgentDisplayName
+			}
+		}
+		return m, true
+	case e.Error != nil && e.Error.Message != "":
+		m.Kind, m.Content = "error", e.Error.Message
+		return m, true
+	case e.ToolInvocation != nil && e.ToolInvocation.ToolName != "":
+		m.Kind, m.Content = "tool", e.ToolInvocation.ToolName
+		return m, true
+	}
+	return m, false
+}
+
+// ---- pasted cookies ---------------------------------------------------------------
+
+// parseCookieInput accepts a Cookie header ("Cookie: a=b; c=d"), a list of
+// pairs, or the bare value of the session cookie. Only the cookies we forward
+// are kept.
+func parseCookieInput(raw string) map[string]string {
+	s := strings.TrimSpace(raw)
+	if len(s) > 7 && strings.EqualFold(s[:7], "cookie:") {
+		s = strings.TrimSpace(s[7:])
+	}
+	out := map[string]string{}
+	for _, part := range strings.Split(s, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		for _, n := range forwardedCookies {
+			if k == n {
+				out[n] = strings.Trim(strings.TrimSpace(v), `"`)
+			}
+		}
+	}
+	if out[sessionCookie] != "" {
+		return out
+	}
+	// A bare value: one token, no separators.
+	if s != "" && !strings.ContainsAny(s, "; \t\n") {
+		return map[string]string{sessionCookie: strings.Trim(s, `"`)}
+	}
+	return nil
+}
