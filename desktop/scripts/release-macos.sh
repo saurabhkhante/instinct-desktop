@@ -15,6 +15,9 @@ VERSION="${VERSION:-$(python3 -c 'import json;print(json.load(open("wails.json")
 APP="build/bin/Instinct Desktop.app"
 DMG="build/bin/Instinct-Desktop-${VERSION}-macos.dmg"
 
+echo "==> Frontend (the Go binary embeds frontend/dist)"
+(cd frontend && npm ci --no-audit --no-fund && npm run build)
+
 echo "==> Tests"
 go test -count=1 ./...
 
