@@ -116,6 +116,7 @@ function linkCard(el) {
     title = tail && tail.length > 2 ? tail : host;
   }
   a.className = 'linkcard';
+  el.classList.add('bare');
   a.textContent = '';
   const glyph = document.createElement('span');
   glyph.className = 'linkcard-glyph';

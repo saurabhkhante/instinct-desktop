@@ -138,8 +138,8 @@ button { font: inherit; color: inherit; }
 .older:hover:not(:disabled) { background: var(--sunk); }
 
 .day {
-  align-self: center; margin: 22px 0 10px;
-  font: italic 400 13.5px var(--display); color: var(--ink-3);
+  align-self: center; margin: 20px 0 6px; padding: 3px 11px; border-radius: 999px;
+  background: var(--sunk); color: var(--ink-2); font-size: 11.5px; font-weight: 500;
 }
 
 .empty { margin: auto; text-align: center; padding: 40px 0; }
@@ -161,15 +161,29 @@ button { font: inherit; color: inherit; }
 .turn.me.pending .bubble { opacity: .55; }
 .turn.me.failed .bubble { background: transparent; color: var(--err); box-shadow: inset 0 0 0 1.5px var(--err); }
 
-.turn.bot .md { max-width: 94%; overflow-wrap: anywhere; user-select: text; }
+.turn.bot { align-items: flex-start; }
+.turn.bot .md {
+  max-width: 86%; padding: 9px 14px; border-radius: 20px 20px 20px 6px;
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--line);
+  overflow-wrap: anywhere; user-select: text;
+}
+.turn.bot .md.bare { padding: 0; background: none; box-shadow: none; }
+/* bubbles in a run tuck together; only the last keeps its tail */
+.turn.me:has(+ .turn.me) .bubble { border-bottom-right-radius: 20px; }
+.turn.bot:has(+ .turn.bot) .md { border-bottom-left-radius: 20px; }
 .who { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 2px; }
 
 .meta {
   display: flex; align-items: center; gap: 10px;
-  font-size: 11.5px; color: var(--ink-3); height: 0; opacity: 0; overflow: hidden;
-  transition: opacity .12s;
+  font-size: 11px; color: var(--ink-3); height: 18px; margin-top: 3px; padding: 0 6px;
+  font-variant-numeric: tabular-nums;
 }
-.turn:hover .meta, .turn:focus-within .meta, .turn.pending .meta, .turn.failed .meta { height: 18px; opacity: 1; margin-top: 2px; }
+/* the time shows once per run of messages, under the last one */
+.turn.me:has(+ .turn.me) .meta, .turn.bot:has(+ .turn.bot) .meta { display: none; }
+.turn.me:has(+ .turn.me):hover .meta, .turn.bot:has(+ .turn.bot):hover .meta,
+.turn.pending .meta, .turn.failed .meta { display: flex; }
+.meta button { opacity: 0; transition: opacity .12s; }
+.turn:hover .meta button, .turn:focus-within .meta button, .turn.failed .meta button { opacity: 1; }
 .turn.failed .meta { color: var(--err); }
 .meta button { background: none; border: none; padding: 0; cursor: pointer; color: inherit; font-size: inherit; }
 .meta button:hover { color: var(--ink); text-decoration: underline; }
@@ -194,7 +208,7 @@ button { font: inherit; color: inherit; }
 .md li + li { margin-top: 5px; }
 .md li::marker { color: var(--ink-3); }
 .md strong { font-weight: 650; }
-.md h1, .md h2, .md h3, .md h4 { font: 500 17px/1.3 var(--display); margin: 14px 0 6px; }
+.md h1, .md h2, .md h3, .md h4 { font: 500 17px/1.3 var(--display); margin: 12px 0 6px; }
 .md a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .md code { font: 12.5px var(--mono); background: var(--sunk); padding: 1px 5px; border-radius: 5px; }
 .md pre { background: var(--sunk); padding: 10px 12px; border-radius: 12px; overflow-x: auto; }
@@ -278,7 +292,8 @@ button { font: inherit; color: inherit; }
 .composer-row { display: flex; align-items: flex-end; gap: 4px; }
 #input {
   flex: 1; resize: none; background: none; border: none; color: var(--ink);
-  padding: 8px 4px; font: inherit; max-height: 160px; outline: none; user-select: text;
+  margin: 0; padding: 7px 4px; min-height: 36px; line-height: 22px; font: inherit; font-size: 15px;
+  max-height: 160px; outline: none; user-select: text; display: block;
   scrollbar-width: none;
 }
 #input::-webkit-scrollbar { display: none; }
@@ -342,7 +357,7 @@ button { font: inherit; color: inherit; }
 .docked #bar { padding: 8px 8px 6px 14px; }
 .docked #log { padding: 0 14px 16px; }
 .docked #composer { padding: 0 10px 10px; }
-.docked .bubble, .docked .files { max-width: 88%; }
+.docked .bubble, .docked .files, .docked .turn.bot .md { max-width: 90%; }
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
