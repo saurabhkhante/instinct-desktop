@@ -12,17 +12,23 @@ export function Files(arg1:string):Promise<Array<main.UIHostedFile>>;
 
 export function HideWindow():Promise<void>;
 
+export function LinkPreview(arg1:string):Promise<main.UILink>;
+
 export function LoadOlder():Promise<main.Older>;
 
 export function Notify(arg1:string,arg2:string):Promise<void>;
 
 export function React(arg1:string,arg2:string):Promise<void>;
 
+export function ReactTo(arg1:string,arg2:string,arg3:number):Promise<void>;
+
 export function Resume():Promise<main.Connected>;
 
 export function Send(arg1:string,arg2:string):Promise<void>;
 
 export function SendFiles(arg1:string,arg2:string,arg3:Array<main.OutgoingFile>):Promise<void>;
+
+export function SendLocation(arg1:number,arg2:number,arg3:string):Promise<void>;
 
 export function SendReply(arg1:string,arg2:string,arg3:string,arg4:Array<main.OutgoingFile>):Promise<boolean>;
 

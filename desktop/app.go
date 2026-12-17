@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -315,7 +316,41 @@ func (a *App) SendFiles(text, clientID string, files []OutgoingFile) error {
 }
 
 // React puts an emoji on a message. An empty emoji is ignored.
-func (a *App) React(eventID, emoji string) error {
+func (a *App) React(eventID, emoji string) error { return a.ReactTo(eventID, emoji, -1) }
+
+// LinkPreview describes a link being typed, or returns nil when there is
+// nothing to show.
+func (a *App) LinkPreview(link string) *UILink {
+	link = strings.TrimSpace(link)
+	if !strings.HasPrefix(link, "https://") && !strings.HasPrefix(link, "http://") || len(link) > 2000 {
+		return nil
+	}
+	c, err := a.current()
+	if err != nil {
+		return nil
+	}
+	p, _ := c.linkPreview(link)
+	return p
+}
+
+// SendLocation shares a place with Instinct.
+func (a *App) SendLocation(lat, lng float64, clientID string) error {
+	if lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat == 0 && lng == 0) {
+		return errors.New("that location doesn't look right")
+	}
+	if clientID == "" {
+		clientID = randHex(16)
+	}
+	c, err := a.current()
+	if err != nil {
+		return err
+	}
+	return c.sendWith("", clientID, map[string]any{"location": map[string]any{"lat": lat, "lng": lng}})
+}
+
+// ReactTo puts an emoji on a message, or on one of its attachments when
+// attachment is 0 or more.
+func (a *App) ReactTo(eventID, emoji string, attachment int) error {
 	eventID, emoji = strings.TrimSpace(eventID), strings.TrimSpace(emoji)
 	if eventID == "" || emoji == "" || len(emoji) > 32 {
 		return nil
@@ -324,7 +359,11 @@ func (a *App) React(eventID, emoji string) error {
 	if err != nil {
 		return err
 	}
-	err = c.sendWith("", randHex(16), map[string]any{"reaction": map[string]any{"targetEventId": eventID, "emoji": emoji}})
+	r := map[string]any{"targetEventId": eventID, "emoji": emoji}
+	if attachment >= 0 {
+		r["attachmentIndex"] = attachment
+	}
+	err = c.sendWith("", randHex(16), map[string]any{"reaction": r})
 	if err == nil {
 		c.requestSync()
 	}
@@ -393,7 +432,7 @@ func (a *App) SendReply(text, clientID, replyTo string, files []OutgoingFile) (b
 		if err != nil {
 			return false, err
 		}
-		id, err := c.api.upload(c.ctx, name, mimeType, data)
+		id, err := c.api.uploadWith(c.ctx, name, mimeType, data, f.opts())
 		if err != nil {
 			if errors.Is(err, ErrAuth) {
 				c.expire()
@@ -406,8 +445,13 @@ func (a *App) SendReply(text, clientID, replyTo string, files []OutgoingFile) (b
 	if len(ids) > 0 {
 		extra["uploadIds"] = ids
 	}
+	// replyTo is a message id, optionally followed by "#" and which attachment.
 	if replyTo = strings.TrimSpace(replyTo); replyTo != "" {
-		extra["replyToEventId"] = replyTo
+		id, idx, hasIdx := strings.Cut(replyTo, "#")
+		extra["replyToEventId"] = id
+		if n, err := strconv.Atoi(idx); hasIdx && err == nil && n >= 0 {
+			extra["replyToAttachmentIndex"] = n
+		}
 	}
 	return c.sendQueued(text, clientID, extra)
 }

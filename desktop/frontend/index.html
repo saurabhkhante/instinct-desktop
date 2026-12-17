@@ -19,12 +19,15 @@
 </svg>
 <div id="app">
     <header id="bar">
+        <button class="icon-btn" id="drawerBtn" aria-label="Topics and files" title="Topics and files" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6h12M4 10h12M4 14h8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
         <div class="mark" id="mark" aria-hidden="true"><svg><use href="#spark"/></svg></div>
         <div class="titles">
             <div class="title" id="title">Instinct</div>
             <div class="subtitle" id="subtitle"></div>
         </div>
-        <button class="icon-btn" id="topicsBtn" aria-label="Topics and search" title="Topics and search" hidden>
+        <button class="icon-btn" id="topicsBtn" aria-label="Search" title="Search topics and files" hidden>
             <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M13 13l3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
             <span>Search</span>
         </button>
@@ -74,6 +77,7 @@
             <button class="icon-btn" id="topicsBack" aria-label="Back to topics" hidden>
                 <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4.5 6.5 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
+            <div class="drawer-brand">Instinct</div>
             <input id="topicsSearch" type="search" placeholder="Search Instinct" autocomplete="off" aria-label="Search topics and files"/>
             <div class="topics-title" id="topicsTitle" hidden></div>
             <button class="icon-btn" id="topicsClose" aria-label="Close">
@@ -81,6 +85,7 @@
             </button>
         </div>
         <div class="topics-body" id="topicsBody"></div>
+        <div class="drawer-foot"><input id="drawerSearch" type="search" placeholder="Search Instinct" autocomplete="off" aria-label="Search topics and files"/></div>
     </aside>
     <div id="actions" class="actions" role="menu" hidden></div>
 
@@ -116,9 +121,19 @@
                 <span class="replybar-text" id="replyText"></span>
                 <button class="chip-x" id="replyCancel" aria-label="Cancel reply">×</button>
             </div>
+            <div id="recBar" class="replybar recbar" hidden>
+                <span class="rec-dot" aria-hidden="true"></span>
+                <span class="replybar-text">Recording <span id="recTime">0:00</span></span>
+                <button class="ask-option solid" id="recStop">Done</button>
+                <button class="ask-option" id="recDiscard">Discard</button>
+            </div>
+            <div id="peek" class="replybar" hidden>
+                <span class="replybar-text"><b id="peekTitle"></b> <span id="peekHost" class="peek-host"></span></span>
+                <button class="chip-x" id="peekClose" aria-label="Hide link preview">×</button>
+            </div>
             <div id="tray" class="tray" hidden></div>
             <div class="composer-row">
-                <button class="attach" id="attach" aria-label="Attach files" title="Attach files">
+                <button class="attach" id="attach" aria-label="Attach" title="Attach a file, voice note or location">
                     <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
                 </button>
                 <input type="file" id="filePick" multiple hidden/>

@@ -498,6 +498,25 @@ func (c *conn) topics(query string) ([]UITopic, error) {
 	return out, nil
 }
 
+// linkPreview asks Instinct what a link looks like, for the message box.
+func (c *conn) linkPreview(link string) (*UILink, error) {
+	var d struct {
+		R *struct {
+			URL, Title, Description string
+			ImageURL                string `json:"imageUrl"`
+		} `json:"appChatLinkPreview"`
+	}
+	err := c.api.gql(c.ctx, `query ($url: String!) { appChatLinkPreview(url: $url) { url title description imageUrl } }`, map[string]any{"url": link}, &d)
+	if err != nil || d.R == nil {
+		return nil, err
+	}
+	out := &UILink{URL: firstNonEmpty(d.R.URL, link), Title: d.R.Title, Description: d.R.Description}
+	if strings.HasPrefix(d.R.ImageURL, "https://") {
+		out.Image = d.R.ImageURL
+	}
+	return out, nil
+}
+
 // UIHostedFile is a file Instinct made for us (a document, a page).
 type UIHostedFile struct {
 	ID    string `json:"id"`

@@ -19,6 +19,12 @@
         <string>iconfile</string>
         <key>LSMinimumSystemVersion</key>
         <string>13.0.0</string>
+        <key>NSMicrophoneUsageDescription</key>
+        <string>To record voice notes you choose to send to Instinct.</string>
+        <key>NSLocationWhenInUseUsageDescription</key>
+        <string>To share your location with Instinct when you ask to.</string>
+        <key>NSLocationUsageDescription</key>
+        <string>To share your location with Instinct when you ask to.</string>
         <key>NSHighResolutionCapable</key>
         <string>true</string>
         <key>NSHumanReadableCopyright</key>

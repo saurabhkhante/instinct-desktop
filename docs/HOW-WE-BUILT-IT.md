@@ -74,7 +74,8 @@ The live feed only says "something changed". The app never trusts it for content
 
 - **Paper and cocoa.** Warm off-white, dark brown ink, a serif for names and a
   grotesk for text. Close in spirit to Instinct's own look without using its logo or
-  its commercial fonts. The fonts are open ones bundled with the app.
+  its commercial fonts. The fonts are open ones bundled with the app: Instrument Serif
+  for names and headings, Hanken Grotesk for text.
 - **The icon** is three hand-inked orbits with a world on each. `scripts/make_icon.py`
   draws it. The same mark, simplified, is used in the header and the menu bar.
 - **Nothing appears on hover.** Hover reveals made the bubbles jump. Times are always
@@ -82,7 +83,9 @@ The live feed only says "something changed". The app never trusts it for content
   is on right-click.
 - **Threads are a rail.** A thin line down the left joins the messages of one thread,
   with its name on top. Click the name to fold the thread away.
-- **The drawer matches the phone**: topics with their icons, then files, one search.
+- **The drawer matches the phone**: it opens from the left with topics and their icons,
+  then files, and a search field at the bottom. The Search button on the right is
+  search only, so the two are never confused.
 - **Cards never run wider than bubbles**, and the conversation never scrolls sideways.
 
 ## Security choices
@@ -125,10 +128,14 @@ The live feed only says "something changed". The app never trusts it for content
 
 ## What is not built yet
 
-- Recording a voice note in the app, and drawing the waveform on received ones.
-- Answering an approval prompt with one click. Choosing an option writes it into the
-  message box; the real answer format is not known yet.
-- Sending your location, link previews while typing, poster images for sent videos.
-- Reactions on one picture of several show on the whole message.
+- Answering an approval prompt the way the phone does. Clicking an option sends its
+  text as an ordinary message, which Instinct understands; the phone's own answer
+  format is not known.
+- Posting inside a thread. Instinct decides which thread a message belongs to.
+- A recorded voice note is sent with its length but without a waveform, because the
+  format the phone uses for it is not known. Received waveforms are drawn if they are
+  a list of numbers or base64 bytes; otherwise the bars are even.
+- Recording a voice note and sharing your location were checked in the app window as
+  available, but the microphone and location prompts have not been clicked through.
 - The Windows tray, shortcut and popup compile and pass a launch check, but have not
   been tried by a person on a real Windows machine.

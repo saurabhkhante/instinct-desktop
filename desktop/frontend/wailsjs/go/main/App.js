@@ -22,6 +22,10 @@ export function HideWindow() {
   return window['go']['main']['App']['HideWindow']();
 }
 
+export function LinkPreview(arg1) {
+  return window['go']['main']['App']['LinkPreview'](arg1);
+}
+
 export function LoadOlder() {
   return window['go']['main']['App']['LoadOlder']();
 }
@@ -34,6 +38,10 @@ export function React(arg1, arg2) {
   return window['go']['main']['App']['React'](arg1, arg2);
 }
 
+export function ReactTo(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ReactTo'](arg1, arg2, arg3);
+}
+
 export function Resume() {
   return window['go']['main']['App']['Resume']();
 }
@@ -44,6 +52,10 @@ export function Send(arg1, arg2) {
 
 export function SendFiles(arg1, arg2, arg3) {
   return window['go']['main']['App']['SendFiles'](arg1, arg2, arg3);
+}
+
+export function SendLocation(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SendLocation'](arg1, arg2, arg3);
 }
 
 export function SendReply(arg1, arg2, arg3, arg4) {

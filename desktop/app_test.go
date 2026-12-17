@@ -236,8 +236,12 @@ func (f *fakeInstinct) handler() http.Handler {
 			f.mu.Unlock()
 			reply(map[string]any{"createAppChatUpload": map[string]any{
 				"uploadId": "up-1", "uploadUrl": "https://" + r.Host + "/storage/up-1?sig=x", "uploadMethod": "PUT",
-				"uploadHeaders": []map[string]any{{"name": "x-checksum", "value": in["sha256"]}},
+				"uploadHeaders":       []map[string]any{{"name": "x-checksum", "value": in["sha256"]}},
+				"posterUploadUrl":     "https://" + r.Host + "/storage/poster-1?sig=y",
+				"posterUploadHeaders": []map[string]any{},
 			}})
+		case strings.Contains(q, "appChatLinkPreview"):
+			reply(map[string]any{"appChatLinkPreview": map[string]any{"url": body.Variables["url"], "title": "A page", "imageUrl": "https://img.example/a.png"}})
 		case strings.Contains(q, "sendPersistentChatMessage"):
 			in := body.Variables["input"].(map[string]any)
 			f.mu.Lock()
@@ -782,5 +786,43 @@ func TestQueuedSend(t *testing.T) {
 	}
 	if q, err := c.sendQueued("normal", "cid-n", nil); err != nil || q {
 		t.Errorf("normal send: queued=%v err=%v", q, err)
+	}
+}
+
+func TestAudit2Extras(t *testing.T) {
+	f, srv := newFake(t)
+	api := testAPI(t, srv, nil)
+	c := newConn(context.Background(), api, &recorder{})
+	defer c.close()
+	if err := c.authenticate(); err != nil {
+		t.Fatal(err)
+	}
+	// A voice note carries its length; a video carries a still frame.
+	if _, err := api.uploadWith(c.ctx, "note.m4a", "audio/mp4", []byte("audio"), uploadOpts{DurationMs: 4200, Poster: []byte("jpegbytes")}); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	last := f.reserved[len(f.reserved)-1]
+	if last["durationMs"] != float64(4200) {
+		t.Errorf("duration not sent: %v", last)
+	}
+	f.mu.Unlock()
+	if p, err := c.linkPreview("https://x.test/a"); err != nil || p == nil || p.Title != "A page" || p.Image == "" {
+		t.Errorf("link preview: %+v %v", p, err)
+	}
+	if err := c.sendWith("", "cid-loc", map[string]any{"location": map[string]any{"lat": 12.97, "lng": 77.59}}); err != nil {
+		t.Fatal(err)
+	}
+	var e historyEvent
+	_ = json.Unmarshal([]byte(`{"id":"m7","message":{"role":"user","content":"two pics",
+		"attachments":[{"kind":"image","filename":"a.png"},{"kind":"voice","filename":"n.m4a","waveform":"AAEC","durationMs":4200}],
+		"attachmentReactions":[{"attachmentIndex":1,"user":null,"instinct":"👀"},{"attachmentIndex":9,"user":"👍","instinct":null}],
+		"replyTo":{"eventId":"m3","attachmentIndex":0,"preview":""}}}`), &e)
+	m, ok := toUIMessage(e)
+	if !ok || len(m.Files) != 2 || m.Files[1].Reaction != "👀" || m.Files[0].Reaction != "" || m.Files[1].Waveform != "AAEC" || m.Files[1].Kind != "audio" {
+		t.Errorf("per-attachment data: %+v", m.Files)
+	}
+	if m.MyReaction != "👍" || m.ReplyToID != "m3" || m.ReplyTo != "Attachment" {
+		t.Errorf("fallbacks: my=%q replyTo=%q id=%q", m.MyReaction, m.ReplyTo, m.ReplyToID)
 	}
 }

@@ -193,16 +193,19 @@ type historyEvent struct {
 		ThreadTitle      string `json:"threadTitle"`
 		ThreadReplyCount int    `json:"threadReplyCount"`
 		ReplyTo          *struct {
-			Preview   string `json:"preview"`
-			FromAgent bool   `json:"fromAgent"`
+			Preview         string `json:"preview"`
+			FromAgent       bool   `json:"fromAgent"`
+			EventID         string `json:"eventId"`
+			AttachmentIndex *int   `json:"attachmentIndex"`
 		} `json:"replyTo"`
 		Location *struct {
 			Lat float64 `json:"lat"`
 			Lng float64 `json:"lng"`
 		} `json:"location"`
 		AttachmentReactions []struct {
-			User     string `json:"user"`
-			Instinct string `json:"instinct"`
+			AttachmentIndex int    `json:"attachmentIndex"`
+			User            string `json:"user"`
+			Instinct        string `json:"instinct"`
 		} `json:"attachmentReactions"`
 		LinkPreview *struct {
 			URL         string `json:"url"`
@@ -227,6 +230,7 @@ type historyEvent struct {
 			ThumbURL   string `json:"thumbUrl"`
 			ScreenURL  string `json:"screenUrl"`
 			DurationMs int64  `json:"durationMs"`
+			Waveform   string `json:"waveform"`
 		} `json:"attachments"`
 	} `json:"message"`
 	Error *struct {
@@ -318,11 +322,12 @@ type UIMessage struct {
 	Link       *UILink  `json:"link,omitempty"`
 	Thread     string   `json:"thread,omitempty"` // topic Instinct filed this under
 	ThreadID   string   `json:"threadId,omitempty"`
-	Queued     bool     `json:"queued,omitempty"`  // sent, but Instinct has not picked it up yet
-	Replies    int      `json:"replies,omitempty"` // on the message that starts a thread: how many messages it holds
-	ReplyTo    string   `json:"replyTo,omitempty"` // preview of the message this answers
-	Detail     string   `json:"detail,omitempty"`  // prompt: the longer explanation
-	Options    []string `json:"options,omitempty"` // prompt: the choices offered
+	Queued     bool     `json:"queued,omitempty"`    // sent, but Instinct has not picked it up yet
+	Replies    int      `json:"replies,omitempty"`   // on the message that starts a thread: how many messages it holds
+	ReplyTo    string   `json:"replyTo,omitempty"`   // preview of the message this answers
+	ReplyToID  string   `json:"replyToId,omitempty"` // that message's id, to jump to it
+	Detail     string   `json:"detail,omitempty"`    // prompt: the longer explanation
+	Options    []string `json:"options,omitempty"`   // prompt: the choices offered
 }
 
 // UILink is the preview Instinct attached to a message that shares a link.
@@ -353,6 +358,9 @@ type UIFile struct {
 	Width      int    `json:"width,omitempty"`
 	Height     int    `json:"height,omitempty"`
 	DurationMs int64  `json:"durationMs,omitempty"`
+	Waveform   string `json:"waveform,omitempty"`   // voice note: its loudness over time, as sent
+	Reaction   string `json:"reaction,omitempty"`   // Instinct's emoji on this one attachment
+	MyReaction string `json:"myReaction,omitempty"` // ours
 }
 
 func fileKind(kind, mimeType string) string {
@@ -374,10 +382,10 @@ const historyEventFields = `
 		role content clientMessageId readAt
 		reactions { user instinct }
 		linkPreview { url title description imageUrl place { name } }
-		threadId threadTitle threadReplyCount replyTo { preview fromAgent } location { lat lng }
-		attachmentReactions { user instinct }
+		threadId threadTitle threadReplyCount replyTo { preview fromAgent eventId attachmentIndex } location { lat lng }
+		attachmentReactions { attachmentIndex user instinct }
 		origin { agentDisplayName }
-		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs }
+		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs waveform }
 	}
 	error { message }
 	toolInvocation { toolName }
@@ -403,13 +411,19 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 			}
 			m.Files = append(m.Files, UIFile{
 				Kind: kind, Name: name, Mime: a.MimeType, Size: a.ByteSize, URL: a.SignedURL, Preview: preview,
-				Width: a.Width, Height: a.Height, DurationMs: a.DurationMs,
+				Width: a.Width, Height: a.Height, DurationMs: a.DurationMs, Waveform: a.Waveform,
 			})
 		}
 		if r := e.Message.Reactions; r != nil {
 			m.Reaction, m.MyReaction = r.Instinct, r.User
 		}
+		// A reaction to one attachment sits on that attachment; if the index is
+		// off, it falls back to the message so it is never lost.
 		for _, ar := range e.Message.AttachmentReactions {
+			if ar.AttachmentIndex >= 0 && ar.AttachmentIndex < len(m.Files) {
+				m.Files[ar.AttachmentIndex].Reaction, m.Files[ar.AttachmentIndex].MyReaction = ar.Instinct, ar.User
+				continue
+			}
 			if m.Reaction == "" {
 				m.Reaction = ar.Instinct
 			}
@@ -423,6 +437,10 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 		}
 		if e.Message.ReplyTo != nil {
 			m.ReplyTo = strings.TrimSpace(e.Message.ReplyTo.Preview)
+			m.ReplyToID = e.Message.ReplyTo.EventID
+			if m.ReplyTo == "" && m.ReplyToID != "" {
+				m.ReplyTo = "Attachment"
+			}
 		}
 		if loc := e.Message.Location; loc != nil && (loc.Lat != 0 || loc.Lng != 0) {
 			m.Link = &UILink{

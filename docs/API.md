@@ -147,6 +147,18 @@ Reactions, replies, link previews: a history message carries `reactions { user i
 and `threadId` / `threadTitle`. To react, call `sendPersistentChatMessage` with an empty `message`,
 no `clientMessageId`, and `reaction: { targetEventId, emoji }`. To answer one message, add `replyToEventId`.
 
+Attachments: reactions to one attachment arrive as `attachmentReactions { attachmentIndex user instinct }`;
+to send one add `attachmentIndex` to `reaction`. `replyTo` also has `eventId` and `attachmentIndex`; to
+answer one attachment send `replyToAttachmentIndex` with `replyToEventId`. A voice attachment has
+`waveform` (a string) and `durationMs`.
+
+Location: send `location: { lat, lng }` with an empty `message`. It comes back as a message with `location`.
+
+Typing a link: `appChatLinkPreview(url) { url title description imageUrl }`.
+
+Uploads: `createAppChatUpload` input also takes `durationMs` and `waveform`; the reservation also returns
+`posterUploadUrl` and `posterUploadHeaders { name value }`, where a JPEG still for a video is PUT.
+
 Topics: `chatThreads(chatId, limit, cursor) { threads { id title icon preview replyCount lastActivityAt } }`,
 `chatThreadSearch(chatId, query, limit)` with the same shape, and `chatThread(chatId, threadId, limit)`
 for one topic's events. Other event kinds in history: `interaction` (Instinct asking for a decision),

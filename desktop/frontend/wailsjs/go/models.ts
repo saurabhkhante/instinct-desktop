@@ -56,6 +56,9 @@ export namespace main {
 	    width?: number;
 	    height?: number;
 	    durationMs?: number;
+	    waveform?: string;
+	    reaction?: string;
+	    myReaction?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new UIFile(source);
@@ -72,6 +75,9 @@ export namespace main {
 	        this.width = source["width"];
 	        this.height = source["height"];
 	        this.durationMs = source["durationMs"];
+	        this.waveform = source["waveform"];
+	        this.reaction = source["reaction"];
+	        this.myReaction = source["myReaction"];
 	    }
 	}
 	export class UIMessage {
@@ -91,6 +97,7 @@ export namespace main {
 	    queued?: boolean;
 	    replies?: number;
 	    replyTo?: string;
+	    replyToId?: string;
 	    detail?: string;
 	    options?: string[];
 	
@@ -116,6 +123,7 @@ export namespace main {
 	        this.queued = source["queued"];
 	        this.replies = source["replies"];
 	        this.replyTo = source["replyTo"];
+	        this.replyToId = source["replyToId"];
 	        this.detail = source["detail"];
 	        this.options = source["options"];
 	    }
@@ -212,6 +220,8 @@ export namespace main {
 	    name: string;
 	    mime: string;
 	    data: string;
+	    durationMs?: number;
+	    poster?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new OutgoingFile(source);
@@ -222,6 +232,8 @@ export namespace main {
 	        this.name = source["name"];
 	        this.mime = source["mime"];
 	        this.data = source["data"];
+	        this.durationMs = source["durationMs"];
+	        this.poster = source["poster"];
 	    }
 	}
 	

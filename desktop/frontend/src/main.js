@@ -1,11 +1,11 @@
-import '@fontsource-variable/fraunces/index.css';
-import '@fontsource-variable/fraunces/wght-italic.css';
 import '@fontsource-variable/hanken-grotesk/index.css';
+import '@fontsource/instrument-serif/400.css';
+import '@fontsource/instrument-serif/400-italic.css';
 import './style.css';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
-  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, React, Topics, TopicMessages, Files, UpdateDraft, SignOut,
+  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, ReactTo, LinkPreview, SendLocation, Topics, TopicMessages, Files, UpdateDraft, SignOut,
   SetNotifications, Notify, SetLayout, HideWindow,
 } from '../wailsjs/go/main/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
@@ -26,8 +26,11 @@ const ui = {
   gate: $('gate'), connectBtn: $('connectBtn'), gateErr: $('gateErr'),
   pasteToggle: $('pasteToggle'), pastePanel: $('pastePanel'), pasteInput: $('pasteInput'), pasteBtn: $('pasteBtn'),
   composer: $('composer'), input: $('input'), send: $('send'),
+  drawerBtn: $('drawerBtn'), drawerSearch: $('drawerSearch'),
   topicsBtn: $('topicsBtn'), topics: $('topics'), topicsBack: $('topicsBack'), topicsSearch: $('topicsSearch'),
   topicsTitle: $('topicsTitle'), topicsClose: $('topicsClose'), topicsBody: $('topicsBody'),
+  recBar: $('recBar'), recTime: $('recTime'), recStop: $('recStop'), recDiscard: $('recDiscard'),
+  peek: $('peek'), peekTitle: $('peekTitle'), peekHost: $('peekHost'), peekClose: $('peekClose'),
   actions: $('actions'), replyBar: $('replyBar'), replyText: $('replyText'), replyCancel: $('replyCancel'),
 };
 
@@ -160,7 +163,7 @@ function linkCard(link) {
 // Instinct's emoji reaction sits on the corner of the bubble it reacts to.
 function setReactions(el, m) {
   const host = el.querySelector('.bubble, .md, .files, .linkcard');
-  el.querySelectorAll('.react').forEach((x) => x.remove());
+  el.querySelectorAll('.react:not(.on-file)').forEach((x) => x.remove());
   el.dataset.reaction = m.reaction || '';
   el.dataset.myReaction = m.myReaction || '';
   const emoji = [m.reaction, m.myReaction].filter(Boolean).join(' ');
@@ -211,9 +214,7 @@ function filesBlock(files) {
       a.appendChild(img);
       box.appendChild(a);
     } else if (f.kind === 'audio' && f.url) {
-      const au = document.createElement('audio');
-      au.controls = true; au.preload = 'none'; au.src = f.url;
-      box.appendChild(au);
+      box.appendChild(voicePlayer(f));
     } else if (f.kind === 'video' && f.url) {
       const v = document.createElement('video');
       v.controls = true; v.preload = 'metadata'; v.playsInline = true; v.src = f.url;
@@ -223,7 +224,100 @@ function filesBlock(files) {
     } else {
       box.appendChild(fileChip(f));
     }
+    // Each attachment knows its place, so a reaction or reply can aim at it.
+    const item = box.lastElementChild;
+    item.dataset.file = String(box.childElementCount - 1);
+    fileReaction(item, f);
   }
+  return box;
+}
+
+function fileReaction(item, f) {
+  const emoji = [f.reaction, f.myReaction].filter(Boolean).join(' ');
+  if (!emoji) return;
+  const wrap = document.createElement('span');
+  wrap.className = 'filewrap';
+  wrap.dataset.file = item.dataset.file;
+  item.replaceWith(wrap);
+  const chip = document.createElement('span');
+  chip.className = 'react on-file';
+  chip.textContent = emoji;
+  wrap.append(item, chip);
+}
+
+// A voice note's loudness over time arrives as text: a list of numbers, or
+// bytes in base64. Either becomes a row of bars; with neither, even bars.
+function waveBars(raw, n = 36) {
+  let vals = [];
+  try {
+    const j = JSON.parse(raw);
+    if (Array.isArray(j)) vals = j.map(Number).filter((x) => Number.isFinite(x));
+  } catch { /* not a list */ }
+  if (!vals.length && raw) {
+    try { vals = [...atob(raw)].map((ch) => ch.charCodeAt(0)); } catch { /* not base64 */ }
+  }
+  if (!vals.length) return Array.from({ length: n }, (_, i) => 0.35 + 0.25 * Math.sin(i * 1.7) ** 2);
+  const max = Math.max(...vals.map(Math.abs)) || 1;
+  return Array.from({ length: n }, (_, i) => {
+    const a = Math.floor((i * vals.length) / n), b = Math.max(a + 1, Math.floor(((i + 1) * vals.length) / n));
+    const seg = vals.slice(a, b);
+    return Math.max(0.12, seg.reduce((t, x) => t + Math.abs(x), 0) / seg.length / max);
+  });
+}
+
+const clock = (secs) => `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, '0')}`;
+const PLAY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L13 8z" fill="currentColor"/></svg>';
+const PAUSE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 3h2.5v10H4.5zM9 3h2.5v10H9z" fill="currentColor"/></svg>';
+let playing = null; // one voice note at a time
+
+function voicePlayer(f) {
+  const box = document.createElement('div');
+  box.className = 'voice';
+  const btn = document.createElement('button');
+  btn.className = 'voice-btn';
+  btn.setAttribute('aria-label', 'Play voice note');
+  btn.innerHTML = PLAY_ICON;
+  const bars = document.createElement('div');
+  bars.className = 'voice-bars';
+  for (const h of waveBars(f.waveform)) {
+    const b = document.createElement('i');
+    b.style.height = `${Math.round(h * 100)}%`;
+    bars.appendChild(b);
+  }
+  const time = document.createElement('span');
+  time.className = 'voice-time';
+  const total = (f.durationMs || 0) / 1000;
+  time.textContent = total ? clock(total) : '';
+  let au = null;
+  const paint = () => {
+    const d = (au && Number.isFinite(au.duration) && au.duration) || total;
+    const frac = d ? au.currentTime / d : 0;
+    [...bars.children].forEach((b, i) => b.classList.toggle('played', i / bars.children.length < frac));
+    time.textContent = au.paused && !au.currentTime ? (d ? clock(d) : '') : clock(au.currentTime);
+  };
+  btn.onclick = () => {
+    if (!au) {
+      au = new Audio(f.url);
+      au.ontimeupdate = paint;
+      au.onended = () => { au.currentTime = 0; btn.innerHTML = PLAY_ICON; paint(); };
+      au.onpause = () => { btn.innerHTML = PLAY_ICON; };
+      au.onplay = () => { btn.innerHTML = PAUSE_ICON; };
+      au.onerror = () => box.replaceWith(fileChip(f));
+    }
+    if (au.paused) {
+      if (playing && playing !== au) playing.pause();
+      playing = au;
+      au.play().catch(() => {});
+    } else au.pause();
+  };
+  // Click the bars to jump.
+  bars.onclick = (e) => {
+    if (!au) return;
+    const d = (Number.isFinite(au.duration) && au.duration) || total;
+    const r = bars.getBoundingClientRect();
+    if (d) au.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * d;
+  };
+  box.append(btn, bars, time);
   return box;
 }
 
@@ -271,9 +365,20 @@ function decorate(el, m) {
   if (m.thread) el.dataset.thread = m.thread;
   if (m.content) el.dataset.text = m.content.slice(0, 4000);
   if (m.replyTo) {
-    const q = document.createElement('div');
+    const q = document.createElement(m.replyToId ? 'button' : 'div');
     q.className = 'quote';
     q.textContent = m.replyTo;
+    if (m.replyToId) {
+      q.title = 'Show the original message';
+      q.onclick = () => {
+        const target = ui.messages.querySelector(`[data-id="${CSS.escape(m.replyToId)}"]`);
+        if (!target) { composerError('That message is further back. Load earlier messages to see it.'); return; }
+        target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        target.classList.remove('flash');
+        void target.offsetWidth;
+        target.classList.add('flash');
+      };
+    }
     el.appendChild(q);
   }
 }
@@ -423,7 +528,17 @@ function buildBubble(m) {
           const b = document.createElement('button');
           b.className = 'ask-option';
           b.textContent = o;
-          b.onclick = () => { ui.input.value = o; autosize(); refreshSend(); ui.input.focus(); };
+          // One click answers, as on the phone. Offline, it waits in the message box.
+          b.onclick = () => {
+            if (state.connState !== 'live' || ui.input.value.trim() || state.files.length) {
+              ui.input.value = o; autosize(); refreshSend(); ui.input.focus();
+              return;
+            }
+            ui.input.value = o;
+            send();
+            row.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+            b.classList.add('solid');
+          };
           row.appendChild(b);
         }
         card.appendChild(row);
@@ -671,6 +786,7 @@ function showGate(message = '') {
   ui.composer.hidden = true;
   ui.menuWrap.hidden = true;
   ui.topicsBtn.hidden = true;
+  ui.drawerBtn.hidden = true;
   closeTopics();
   closeActions();
   setReply(null);
@@ -690,6 +806,7 @@ function showChat() {
   ui.composer.hidden = false;
   ui.menuWrap.hidden = false;
   ui.topicsBtn.hidden = false;
+  ui.drawerBtn.hidden = false;
   ui.pasteInput.value = '';
 }
 
@@ -770,7 +887,7 @@ async function deliver(text, clientId, bubble, files = [], replyTo = '') {
   refreshTyping();
   try {
     if (files.length) time.textContent = files.length === 1 ? 'Uploading…' : `Uploading ${files.length} files…`;
-    const queued = await SendReply(text, clientId, replyTo, files.map(({ name, mime, data }) => ({ name, mime, data })));
+    const queued = await SendReply(text, clientId, replyTo, files.map(({ name, mime, data, durationMs, poster }) => ({ name, mime, data, durationMs: durationMs || 0, poster: poster || '' })));
     bubble.classList.remove('pending');
     bubble.dataset.at = String(Date.now());
     time.textContent = timeLabel(Date.now());
@@ -838,7 +955,7 @@ const QUICK_EMOJI = ['👍', '❤️', '😂', '👀', '🙏'];
 function closeActions() { ui.actions.hidden = true; ui.actions.textContent = ''; }
 
 // Right-click a message for its actions. Nothing appears on hover.
-function openActions(el, x, y) {
+function openActions(el, x, y, fileIndex = -1) {
   closeActions();
   const id = el.dataset.id;
   const text = el.dataset.text || '';
@@ -853,9 +970,10 @@ function openActions(el, x, y) {
       b.onclick = async () => {
         closeActions();
         const before = el.dataset.myReaction || '';
-        setReactions(el, { reaction: el.dataset.reaction, myReaction: e });
-        try { await React(id, e); } catch (err) {
-          setReactions(el, { reaction: el.dataset.reaction, myReaction: before });
+        // A reaction to one picture shows on it after the next sync.
+        if (fileIndex < 0) setReactions(el, { reaction: el.dataset.reaction, myReaction: e });
+        try { await ReactTo(id, e, fileIndex); } catch (err) {
+          if (fileIndex < 0) setReactions(el, { reaction: el.dataset.reaction, myReaction: before });
           composerError(`Could not react: ${errText(err)}`);
         }
       };
@@ -871,7 +989,7 @@ function openActions(el, x, y) {
     b.onclick = () => { closeActions(); fn(); };
     ui.actions.appendChild(b);
   };
-  if (sent) item('Reply', () => setReply({ id, preview: (text || 'Attachment').replace(/\s+/g, ' ').slice(0, 120) }));
+  if (sent) item('Reply', () => setReply({ id: fileIndex >= 0 ? `${id}#${fileIndex}` : id, preview: fileIndex >= 0 ? 'Attachment' : (text || 'Attachment').replace(/\s+/g, ' ').slice(0, 120) }));
   if (text) item('Copy', () => navigator.clipboard.writeText(text).catch(() => {}));
   if (!ui.actions.childElementCount) return;
   ui.actions.hidden = false;
@@ -884,7 +1002,10 @@ ui.messages.addEventListener('contextmenu', (e) => {
   const el = e.target.closest('.turn');
   if (!el || getSelection()?.toString()) return; // keep the normal menu for selected text
   e.preventDefault();
-  openActions(el, e.clientX, e.clientY);
+  // With several attachments, aim at the one under the pointer.
+  const file = e.target.closest('[data-file]');
+  const many = el.querySelectorAll('.files > *').length > 1;
+  openActions(el, e.clientX, e.clientY, file && many ? Number(file.dataset.file) : -1);
 });
 document.addEventListener('click', (e) => { if (!ui.actions.contains(e.target)) closeActions(); });
 ui.log.addEventListener('scroll', closeActions, { passive: true });
@@ -934,6 +1055,13 @@ async function loadTopics(query = '') {
   ui.topicsBack.hidden = true;
   ui.topicsTitle.hidden = true;
   ui.topicsSearch.hidden = false;
+  ui.topics.classList.remove('in-topic');
+  // Search shows nothing until you type; the drawer always lists everything.
+  if (state.drawerMode !== 'drawer' && !query) {
+    ui.topicsBody.textContent = '';
+    ui.topicsBody.appendChild(drawerNote('Search your topics and the files Instinct has made.'));
+    return;
+  }
   const [topics, files] = await Promise.allSettled([Topics(query), Files(query)]);
   if (seq !== topicSeq) return;
   ui.topicsBody.textContent = '';
@@ -965,9 +1093,11 @@ async function openTopic(t) {
   if (!t?.id) return;
   const seq = ++topicSeq;
   ui.topics.hidden = false;
+  if (ui.topics.hidden) { state.drawerMode = 'search'; ui.topics.classList.remove('as-drawer'); }
   ui.topicsBack.hidden = false;
   ui.topicsSearch.hidden = true;
   ui.topicsTitle.hidden = false;
+  ui.topics.classList.add('in-topic');
   ui.topicsTitle.textContent = t.title || 'Topic';
   ui.topicsBody.textContent = '';
   try {
@@ -993,17 +1123,29 @@ async function openTopic(t) {
   }
 }
 
-function openTopics() {
+// Two ways in. The drawer (left) is for browsing: every topic, then files, with
+// a search field at the bottom. Search (right) is only search.
+function openTopics(mode = 'search') {
+  state.drawerMode = mode;
+  ui.topics.classList.toggle('as-drawer', mode === 'drawer');
+  ui.topics.classList.remove('in-topic');
   ui.topics.hidden = false;
   ui.topicsSearch.value = '';
+  ui.drawerSearch.value = '';
   loadTopics('');
-  ui.topicsSearch.focus();
+  if (mode === 'search') ui.topicsSearch.focus();
 }
 function closeTopics() { topicSeq++; ui.topics.hidden = true; ui.topicsBody.textContent = ''; }
 
-ui.topicsBtn.addEventListener('click', () => (ui.topics.hidden ? openTopics() : closeTopics()));
+const toggleTopics = (mode) => (!ui.topics.hidden && state.drawerMode === mode ? closeTopics() : openTopics(mode));
+ui.topicsBtn.addEventListener('click', () => toggleTopics('search'));
+ui.drawerBtn.addEventListener('click', () => toggleTopics('drawer'));
+ui.drawerSearch.addEventListener('input', () => {
+  clearTimeout(topicTimer);
+  topicTimer = setTimeout(() => loadTopics(ui.drawerSearch.value.trim()), 250);
+});
 ui.topicsClose.addEventListener('click', closeTopics);
-ui.topicsBack.addEventListener('click', () => loadTopics(ui.topicsSearch.value.trim()));
+ui.topicsBack.addEventListener('click', () => loadTopics((state.drawerMode === 'drawer' ? ui.drawerSearch : ui.topicsSearch).value.trim()));
 let topicTimer = null;
 ui.topicsSearch.addEventListener('input', () => {
   clearTimeout(topicTimer);
@@ -1029,6 +1171,120 @@ const readBase64 = (file) => new Promise((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
+// A still frame and the length of a video, so it has a picture before it plays.
+function videoStill(url) {
+  return new Promise((resolve) => {
+    const v = document.createElement('video');
+    const done = (out = {}) => { clearTimeout(t); v.removeAttribute('src'); resolve(out); };
+    const t = setTimeout(() => done(), 4000);
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.onloadeddata = () => { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); };
+    v.onseeked = () => {
+      try {
+        const scale = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight, 1));
+        const c = document.createElement('canvas');
+        c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        done({ poster: c.toDataURL('image/jpeg', 0.8).split(',')[1] || '', durationMs: Math.round((v.duration || 0) * 1000) || 0 });
+      } catch { done(); }
+    };
+    v.onerror = () => done();
+    v.src = url;
+  });
+}
+
+// ---- the + menu: a file, a voice note, where you are ------------------------------
+
+function openAttachMenu() {
+  closeActions();
+  const item = (label, fn) => {
+    const b = document.createElement('button');
+    b.className = 'menu-item';
+    b.setAttribute('role', 'menuitem');
+    b.textContent = label;
+    b.onclick = () => { closeActions(); fn(); };
+    ui.actions.appendChild(b);
+  };
+  item('Photo or file', () => ui.filePick.click());
+  if (navigator.mediaDevices?.getUserMedia && window.MediaRecorder) item('Voice note', startRecording);
+  if (navigator.geolocation) item('Share my location', shareLocation);
+  ui.actions.hidden = false;
+  const a = ui.attach.getBoundingClientRect(), r = ui.actions.getBoundingClientRect();
+  ui.actions.style.left = `${Math.max(8, a.left)}px`;
+  ui.actions.style.top = `${Math.max(8, a.top - r.height - 8)}px`;
+}
+
+let rec = null; // the recording in progress
+
+async function startRecording() {
+  if (rec) return;
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    composerError('The microphone is not available. Allow it for this app in your system settings.');
+    return;
+  }
+  const type = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+  const mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const chunks = [];
+  const started = Date.now();
+  rec = { mr, keep: true };
+  mr.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+  mr.onstop = () => {
+    stream.getTracks().forEach((t) => t.stop());
+    clearInterval(tick);
+    ui.recBar.hidden = true;
+    const keep = rec?.keep;
+    rec = null;
+    if (!keep || !chunks.length) return;
+    const mime = (mr.mimeType || type || 'audio/webm').split(';')[0];
+    const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+    const file = new File(chunks, `Voice note.${ext}`, { type: mime });
+    file.durationMs = Date.now() - started;
+    addFiles([file]);
+  };
+  const tick = setInterval(() => { ui.recTime.textContent = clock((Date.now() - started) / 1000); }, 250);
+  ui.recTime.textContent = '0:00';
+  ui.recBar.hidden = false;
+  mr.start();
+}
+function stopRecording(keep) {
+  if (!rec) return;
+  rec.keep = keep;
+  if (rec.mr.state !== 'inactive') rec.mr.stop();
+}
+
+function shareLocation() {
+  composerError('Finding where you are…');
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    try {
+      await SendLocation(pos.coords.latitude, pos.coords.longitude, newClientId());
+      composerError('');
+    } catch (e) { composerError(`Could not share your location: ${errText(e)}`); }
+  }, () => composerError('Your location is not available. Allow it for this app in your system settings.'), { timeout: 15000, maximumAge: 60000 });
+}
+
+// ---- a peek at the link you are typing ----------------------------------------------
+
+let peekTimer = null, peekUrl = '', peekDismissed = '';
+function refreshPeek() {
+  clearTimeout(peekTimer);
+  const url = (ui.input.value.match(/https?:\/\/[^\s<>"]+/) || [''])[0].replace(/[),.;!?]+$/, '');
+  if (!url || url === peekDismissed) { peekUrl = ''; ui.peek.hidden = true; return; }
+  if (url === peekUrl) return;
+  peekTimer = setTimeout(async () => {
+    peekUrl = url;
+    const p = await LinkPreview(url).catch(() => null);
+    if (peekUrl !== url || !p || !(p.title || p.description)) { if (peekUrl === url) ui.peek.hidden = true; return; }
+    ui.peekTitle.textContent = p.title || p.url;
+    let host = '';
+    try { host = new URL(p.url || url).hostname.replace(/^www\./, ''); } catch { /* keep blank */ }
+    ui.peekHost.textContent = host;
+    ui.peek.hidden = false;
+  }, 600);
+}
+
 async function addFiles(list) {
   for (const file of list) {
     if (state.files.length >= MAX_FILES) { composerError(`You can attach up to ${MAX_FILES} files at a time.`); break; }
@@ -1039,7 +1295,9 @@ async function addFiles(list) {
       const mime = file.type || 'application/octet-stream';
       const pasted = !file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
       const name = pasted && mime.startsWith('image/') ? `Pasted image.${mime.split('/')[1].replace('jpeg', 'jpg')}` : file.name;
-      state.files.push({ name, mime, size: file.size, data, url: URL.createObjectURL(file) });
+      const entry = { name, mime, size: file.size, data, url: URL.createObjectURL(file), durationMs: file.durationMs || 0 };
+      if (mime.startsWith('video/')) Object.assign(entry, await videoStill(entry.url));
+      state.files.push(entry);
     } catch {
       composerError(`Couldn't read ${file.name}.`);
     }
@@ -1079,7 +1337,10 @@ function refreshSend() {
   ui.send.disabled = state.connState !== 'live' || (!ui.input.value.trim() && !state.files.length);
 }
 
-ui.attach.addEventListener('click', () => ui.filePick.click());
+ui.attach.addEventListener('click', (e) => { e.stopPropagation(); if (ui.actions.hidden) openAttachMenu(); else closeActions(); });
+ui.recStop.addEventListener('click', () => stopRecording(true));
+ui.recDiscard.addEventListener('click', () => stopRecording(false));
+ui.peekClose.addEventListener('click', () => { peekDismissed = peekUrl; peekUrl = ''; ui.peek.hidden = true; });
 ui.filePick.addEventListener('change', () => { addFiles([...ui.filePick.files]); ui.filePick.value = ''; });
 ui.input.addEventListener('paste', (e) => {
   const files = [...(e.clipboardData?.files || [])];
@@ -1217,6 +1478,7 @@ ui.input.addEventListener('keydown', (e) => {
 ui.input.addEventListener('input', () => {
   autosize();
   refreshSend();
+  refreshPeek();
   localStorage.setItem('draft', ui.input.value);
 });
 

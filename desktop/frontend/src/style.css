@@ -16,7 +16,7 @@
   --err: #cf3a45;
   --link: #9a4a2c;
   --shadow: 0 1px 2px rgb(63 43 41 / .06), 0 8px 24px rgb(63 43 41 / .10);
-  --display: "Fraunces Variable", "Iowan Old Style", Georgia, serif;
+  --display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
   --text: "Hanken Grotesk Variable", -apple-system, "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   color-scheme: light;
@@ -82,7 +82,7 @@ button { font: inherit; color: inherit; }
 
 .titles { flex: 1; min-width: 0; }
 .title, .subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.title { font: 500 18px/1.2 var(--display); letter-spacing: -0.01em; }
+.title { font: 400 20.52px/1.2 var(--display); letter-spacing: -0.01em; }
 .subtitle { font-size: 12px; color: var(--ink-3); line-height: 1.3; }
 
 .menu-wrap { position: relative; --wails-draggable: no-drag; }
@@ -145,7 +145,7 @@ button { font: inherit; color: inherit; }
 }
 
 .empty { margin: auto; text-align: center; padding: 40px 0; }
-.empty-title { font: 500 20px var(--display); }
+.empty-title { font: 400 22.8px var(--display); }
 .empty-sub { color: var(--ink-3); font-size: 13.5px; margin-top: 4px; }
 
 /* A turn is one message plus its small meta line. */
@@ -215,7 +215,7 @@ button { font: inherit; color: inherit; }
 .md li + li { margin-top: 5px; }
 .md li::marker { color: var(--ink-3); }
 .md strong { font-weight: 650; }
-.md h1, .md h2, .md h3, .md h4 { font: 500 17px/1.3 var(--display); margin: 12px 0 6px; }
+.md h1, .md h2, .md h3, .md h4 { font: 400 19.38px/1.3 var(--display); margin: 12px 0 6px; }
 .md a { color: var(--link); text-decoration-thickness: 1px; text-underline-offset: 2px; }
 .md code { font: 12.5px var(--mono); background: var(--sunk); padding: 1px 5px; border-radius: 5px; }
 .md pre { background: var(--sunk); padding: 10px 12px; border-radius: 12px; overflow-x: auto; }
@@ -233,7 +233,7 @@ button { font: inherit; color: inherit; }
 }
 .linkcard-glyph {
   width: 32px; height: 32px; border-radius: 9px; flex: none; display: grid; place-items: center;
-  background: var(--sunk); font: 600 15px var(--display); color: var(--ink-2);
+  background: var(--sunk); font: 400 17.1px var(--display); color: var(--ink-2);
 }
 .linkcard-text { min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
 .linkcard-title { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -259,7 +259,7 @@ button { font: inherit; color: inherit; }
 /* what Instinct is doing right now */
 .activity {
   display: flex; align-items: center; gap: 8px; margin-top: 16px;
-  font: italic 400 14.5px var(--display); color: var(--ink-2);
+  font: italic 400 16.53px var(--display); color: var(--ink-2);
 }
 .activity-mark { width: 15px; height: 15px; color: var(--live); animation: turn 2.4s infinite cubic-bezier(.6, 0, .4, 1); }
 @keyframes turn { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(90deg) scale(.72); } 100% { transform: rotate(180deg) scale(1); } }
@@ -279,7 +279,7 @@ button { font: inherit; color: inherit; }
   display: flex; flex-direction: column; align-items: stretch; gap: 12px;
 }
 .gate-mark { width: 40px; height: 40px; color: var(--mine); align-self: center; margin-bottom: 4px; }
-.gate-title { font: 500 30px/1.12 var(--display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
+.gate-title { font: 400 34.2px/1.12 var(--display); letter-spacing: -0.02em; margin: 0; text-wrap: balance; }
 .gate-sub { color: var(--ink-2); font-size: 14.5px; margin: 0 0 8px; text-wrap: pretty; }
 .gate-err { color: var(--err); font-size: 13px; min-height: 16px; user-select: text; white-space: pre-wrap; }
 .gate-foot { color: var(--ink-3); font-size: 11.5px; line-height: 1.55; margin: 10px 0 0; }
@@ -369,7 +369,7 @@ button { font: inherit; color: inherit; }
 .drop {
   position: absolute; inset: 8px; z-index: 30; border-radius: 22px; display: grid; place-items: center;
   background: color-mix(in srgb, var(--paper) 88%, transparent);
-  border: 2px dashed var(--ink-3); font: 500 22px var(--display); color: var(--ink);
+  border: 2px dashed var(--ink-3); font: 400 25.08px var(--display); color: var(--ink);
   pointer-events: none;
 }
 
@@ -466,7 +466,7 @@ button { font: inherit; color: inherit; }
   border: 1px solid var(--line); background: var(--raised); color: var(--ink); font: inherit; font-size: 13.5px;
 }
 .topics-head input:focus-visible { outline: 2px solid var(--mine); outline-offset: 1px; }
-.topics-title { flex: 1; min-width: 0; font: 500 16px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topics-title { flex: 1; min-width: 0; font: 400 18.24px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topics-body { flex: 1; overflow-y: auto; padding: 2px 8px 12px; }
 .topics-empty { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: 13.5px; }
 .topic-row {
@@ -521,3 +521,52 @@ button { font: inherit; color: inherit; }
 .topic-row .topic-row-title { font-weight: 500; font-size: 14.5px; }
 .drawer-head { margin: 18px 10px 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
 .topics-body > .topics-empty { text-align: left; padding: 6px 10px 10px; }
+
+/* voice notes: play, a row of bars, the time */
+.voice {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px 8px 8px; border-radius: 999px;
+  background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); width: min(280px, 100%); box-sizing: border-box;
+}
+.turn.me .voice { background: var(--mine); color: var(--on-mine); box-shadow: none; }
+.voice-btn {
+  width: 32px; height: 32px; flex: none; border-radius: 50%; border: none; cursor: pointer;
+  display: grid; place-items: center; background: var(--mine); color: var(--on-mine);
+}
+.turn.me .voice-btn { background: var(--on-mine); color: var(--mine); }
+.voice-btn svg { width: 14px; height: 14px; }
+.voice-bars { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; gap: 2px; cursor: pointer; }
+.voice-bars i { flex: 1; min-width: 2px; border-radius: 2px; background: currentColor; opacity: .32; }
+.voice-bars i.played { opacity: 1; }
+.voice-time { font-size: 12px; font-variant-numeric: tabular-nums; opacity: .75; flex: none; }
+
+/* a reaction to one attachment sits on that attachment */
+.filewrap { position: relative; display: inline-block; max-width: 100%; }
+.turn .filewrap > .react.on-file, .filewrap > .react.on-file { top: auto; bottom: -8px; right: 8px; left: auto; width: auto; }
+
+/* a quote you can click to find the original */
+button.quote { border: none; cursor: pointer; font: inherit; font-size: 12.5px; text-align: left; }
+.turn.flash > .bubble, .turn.flash > .md, .turn.flash > .files, .turn.flash > .ask, .turn.flash > .linkcard { animation: flash 1.2s ease-out; }
+@keyframes flash { 0%, 40% { box-shadow: 0 0 0 3px var(--live); } 100% { box-shadow: 0 0 0 3px transparent; } }
+
+/* recording, and the peek at a typed link */
+.recbar { display: flex; align-items: center; gap: 8px; padding-right: 8px; }
+.recbar .replybar-text { flex: 1; font-variant-numeric: tabular-nums; }
+.rec-dot { width: 8px; height: 8px; border-radius: 50%; background: #d6453d; flex: none; animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .3; } }
+.peek-host { color: var(--ink-3); }
+@media (prefers-reduced-motion: reduce) { .rec-dot, .turn.flash > * { animation: none; } }
+
+/* ---- the drawer (left, like the phone) and search (right, search only) ---- */
+#drawerBtn { --wails-draggable: no-drag; margin-left: -6px; }
+#drawerBtn svg { fill: none; }
+.topics.as-drawer { left: 10px; right: auto; top: 10px; z-index: 30; width: min(340px, calc(100% - 20px)); }
+.topics .drawer-brand { flex: 1; font: 400 26px/1.1 var(--display); padding-left: 8px; }
+.topics:not(.as-drawer) .drawer-brand, .topics:not(.as-drawer) .drawer-foot { display: none; }
+.topics.as-drawer #topicsSearch { display: none; }
+.topics.as-drawer.in-topic .drawer-brand, .topics.as-drawer.in-topic .drawer-foot { display: none; }
+.drawer-foot { flex: none; padding: 8px 10px 12px; }
+.drawer-foot input {
+  width: 100%; box-sizing: border-box; height: 38px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--raised); color: var(--ink); font: inherit; font-size: 13.5px;
+}
+.drawer-foot input:focus-visible { outline: 2px solid var(--mine); outline-offset: 1px; }

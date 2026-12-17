@@ -26,6 +26,26 @@ type OutgoingFile struct {
 	Name string `json:"name"`
 	Mime string `json:"mime"`
 	Data string `json:"data"` // base64
+	// DurationMs is the length of a voice note or video, when known.
+	DurationMs int64 `json:"durationMs,omitempty"`
+	// Poster is a still frame (base64 JPEG) to show before a video plays.
+	Poster string `json:"poster,omitempty"`
+}
+
+// uploadOpts are the optional extras of an upload.
+type uploadOpts struct {
+	DurationMs int64
+	Poster     []byte
+}
+
+func (f OutgoingFile) opts() uploadOpts {
+	o := uploadOpts{DurationMs: f.DurationMs}
+	if f.Poster != "" {
+		if p, err := base64.StdEncoding.DecodeString(f.Poster); err == nil && len(p) > 0 && len(p) <= 2<<20 {
+			o.Poster = p
+		}
+	}
+	return o
 }
 
 func (f OutgoingFile) decode() (name, mimeType string, data []byte, err error) {
@@ -61,64 +81,88 @@ func (f OutgoingFile) decode() (name, mimeType string, data []byte, err error) {
 // hands back, and returns the upload id to attach to a message. The storage
 // request carries only the headers Instinct asked for: never our cookies.
 func (c *apiClient) upload(ctx context.Context, name, mimeType string, data []byte) (string, error) {
+	return c.uploadWith(ctx, name, mimeType, data, uploadOpts{})
+}
+
+// put sends bytes to a storage address with only the headers the server asked
+// for. Session cookies never go there.
+func (c *apiClient) put(ctx context.Context, method, addr string, headers []uploadHeader, contentType, what string, data []byte) error {
+	u, err := url.Parse(addr)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return errors.New("Instinct returned an upload address we won't use")
+	}
+	if method = strings.ToUpper(method); method == "" {
+		method = "PUT"
+	}
+	req, err := fhttp.NewRequestWithContext(ctx, method, addr, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.ContentLength = int64(len(data))
+	hasType := false
+	for _, h := range headers {
+		req.Header.Set(h.Name, h.Value)
+		hasType = hasType || strings.EqualFold(h.Name, "content-type")
+	}
+	if !hasType {
+		req.Header.Set("content-type", contentType)
+	}
+	resp, err := c.long.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return errors.New("the upload timed out")
+		}
+		return fmt.Errorf("couldn't upload %s: %w", what, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
+		return fmt.Errorf("couldn't upload %s (storage said %d %s)", what, resp.StatusCode, truncate(body, 120))
+	}
+	return nil
+}
+
+type uploadHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func (c *apiClient) uploadWith(ctx context.Context, name, mimeType string, data []byte, o uploadOpts) (string, error) {
 	sum := sha256.Sum256(data)
 	const q = `mutation ($input: CreateAppChatUploadInput!) {
 		createAppChatUpload(input: $input) {
 			uploadId uploadUrl uploadMethod uploadHeaders { name value }
+			posterUploadUrl posterUploadHeaders { name value }
 		}
 	}`
 	var d struct {
 		R *struct {
-			UploadID      string `json:"uploadId"`
-			UploadURL     string `json:"uploadUrl"`
-			UploadMethod  string `json:"uploadMethod"`
-			UploadHeaders []struct {
-				Name  string `json:"name"`
-				Value string `json:"value"`
-			} `json:"uploadHeaders"`
+			UploadID      string         `json:"uploadId"`
+			UploadURL     string         `json:"uploadUrl"`
+			UploadMethod  string         `json:"uploadMethod"`
+			UploadHeaders []uploadHeader `json:"uploadHeaders"`
+			PosterURL     string         `json:"posterUploadUrl"`
+			PosterHeaders []uploadHeader `json:"posterUploadHeaders"`
 		} `json:"createAppChatUpload"`
 	}
 	in := map[string]any{"mimeType": mimeType, "byteSize": len(data), "sha256": base64.StdEncoding.EncodeToString(sum[:]), "filename": name}
+	if o.DurationMs > 0 {
+		in["durationMs"] = o.DurationMs
+	}
 	if err := c.gql(ctx, q, map[string]any{"input": in}, &d); err != nil {
 		return "", err
 	}
 	if d.R == nil || d.R.UploadID == "" || d.R.UploadURL == "" {
 		return "", errors.New("Instinct didn't accept the attachment")
 	}
-	u, err := url.Parse(d.R.UploadURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return "", errors.New("Instinct returned an upload address we won't use")
-	}
-	method := strings.ToUpper(d.R.UploadMethod)
-	if method == "" {
-		method = "PUT"
-	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	req, err := fhttp.NewRequestWithContext(ctx, method, d.R.UploadURL, bytes.NewReader(data))
-	if err != nil {
+	if err := c.put(ctx, d.R.UploadMethod, d.R.UploadURL, d.R.UploadHeaders, mimeType, name, data); err != nil {
 		return "", err
 	}
-	req.ContentLength = int64(len(data))
-	hasType := false
-	for _, h := range d.R.UploadHeaders {
-		req.Header.Set(h.Name, h.Value)
-		hasType = hasType || strings.EqualFold(h.Name, "content-type")
-	}
-	if !hasType {
-		req.Header.Set("content-type", mimeType)
-	}
-	resp, err := c.long.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return "", errors.New("the upload timed out")
-		}
-		return "", fmt.Errorf("couldn't upload %s: %w", name, err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return "", fmt.Errorf("couldn't upload %s (storage said %d %s)", name, resp.StatusCode, truncate(body, 120))
+	// The still frame is a nicety: a video without one still sends.
+	if len(o.Poster) > 0 && d.R.PosterURL != "" {
+		_ = c.put(ctx, "PUT", d.R.PosterURL, d.R.PosterHeaders, "image/jpeg", "the video preview", o.Poster)
 	}
 	return d.R.UploadID, nil
 }
