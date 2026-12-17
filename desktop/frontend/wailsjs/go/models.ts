@@ -225,6 +225,24 @@ export namespace main {
 	    }
 	}
 	
+	export class UIHostedFile {
+	    id: string;
+	    title: string;
+	    url: string;
+	    at: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new UIHostedFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.url = source["url"];
+	        this.at = source["at"];
+	    }
+	}
 	
 	
 	export class UITopic {

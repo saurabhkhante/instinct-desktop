@@ -351,6 +351,15 @@ func (a *App) Topics(query string) ([]UITopic, error) {
 	return c.topics(query)
 }
 
+// Files lists the files Instinct has made for you; with a query it searches them.
+func (a *App) Files(query string) ([]UIHostedFile, error) {
+	c, err := a.current()
+	if err != nil {
+		return nil, err
+	}
+	return c.hostedFiles(query)
+}
+
 // TopicMessages returns the messages in one topic.
 func (a *App) TopicMessages(id string) ([]UIMessage, error) {
 	c, err := a.current()

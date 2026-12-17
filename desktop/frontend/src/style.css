@@ -513,3 +513,11 @@ button { font: inherit; color: inherit; }
 
 /* sent while Instinct was busy: waits its turn */
 .turn.queued .bubble, .turn.queued .files { opacity: .62; }
+
+/* the drawer: topics with their icons, then files */
+.topic-row { flex-direction: row; align-items: center; gap: 12px; padding: 9px 10px; }
+.topic-row-icon { width: 20px; height: 20px; flex: none; color: var(--ink-2); }
+.topic-row-icon svg { width: 20px; height: 20px; display: block; }
+.topic-row .topic-row-title { font-weight: 500; font-size: 14.5px; }
+.drawer-head { margin: 18px 10px 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.topics-body > .topics-empty { text-align: left; padding: 6px 10px 10px; }

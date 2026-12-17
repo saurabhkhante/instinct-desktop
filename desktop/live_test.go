@@ -320,6 +320,8 @@ func TestLiveReact(t *testing.T) {
 		t.Fatalf("topics: %v", err)
 	}
 	t.Logf("%d topics", len(ts))
+	fs, ferr := c2.hostedFiles("")
+	t.Logf("%d files, err=%v", len(fs), ferr)
 	if len(ts) > 0 {
 		tm, err := c2.topicMessages(ts[0].ID)
 		t.Logf("topic %q: %d messages, err=%v", ts[0].Title, len(tm), err)

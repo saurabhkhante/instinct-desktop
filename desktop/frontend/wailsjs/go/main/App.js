@@ -14,6 +14,10 @@ export function ConnectWithCookie(arg1) {
   return window['go']['main']['App']['ConnectWithCookie'](arg1);
 }
 
+export function Files(arg1) {
+  return window['go']['main']['App']['Files'](arg1);
+}
+
 export function HideWindow() {
   return window['go']['main']['App']['HideWindow']();
 }

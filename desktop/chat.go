@@ -498,6 +498,49 @@ func (c *conn) topics(query string) ([]UITopic, error) {
 	return out, nil
 }
 
+// UIHostedFile is a file Instinct made for us (a document, a page).
+type UIHostedFile struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	URL   string `json:"url"`
+	At    int64  `json:"at"`
+}
+
+// hostedFiles lists the files Instinct has made, newest first, or searches them.
+func (c *conn) hostedFiles(query string) ([]UIHostedFile, error) {
+	q := `query ($first: Int!, $query: String) {
+		myHostedFiles(first: $first, query: $query) { files { fileId title url updatedAt } }
+	}`
+	vars := map[string]any{"first": 30}
+	if query = strings.TrimSpace(query); query != "" {
+		vars["query"] = query
+	}
+	var d struct {
+		R struct {
+			Files []struct {
+				FileID    string          `json:"fileId"`
+				Title     string          `json:"title"`
+				URL       string          `json:"url"`
+				UpdatedAt json.RawMessage `json:"updatedAt"`
+			} `json:"files"`
+		} `json:"myHostedFiles"`
+	}
+	if err := c.api.gql(c.ctx, q, vars, &d); err != nil {
+		if errors.Is(err, ErrAuth) {
+			c.expire()
+		}
+		return nil, err
+	}
+	out := make([]UIHostedFile, 0, len(d.R.Files))
+	for _, f := range d.R.Files {
+		if !strings.HasPrefix(f.URL, "https://") {
+			continue
+		}
+		out = append(out, UIHostedFile{ID: f.FileID, Title: f.Title, URL: f.URL, At: parseTime(f.UpdatedAt)})
+	}
+	return out, nil
+}
+
 // topicMessages returns the messages filed under one topic, oldest first.
 func (c *conn) topicMessages(id string) ([]UIMessage, error) {
 	q := `query ($chatId: ID!, $threadId: ID!) {

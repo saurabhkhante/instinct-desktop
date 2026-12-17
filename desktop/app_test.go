@@ -247,6 +247,11 @@ func (f *fakeInstinct) handler() http.Handler {
 				res["queuedMessage"] = map[string]any{"id": "q1"}
 			}
 			reply(map[string]any{"sendPersistentChatMessage": res})
+		case strings.Contains(q, "myHostedFiles"):
+			reply(map[string]any{"myHostedFiles": map[string]any{"files": []map[string]any{
+				{"fileId": "f1", "title": "Trip plan", "url": "https://files.example/f1", "updatedAt": 1797508592},
+				{"fileId": "f2", "title": "Bad link", "url": "javascript:alert(1)", "updatedAt": 1},
+			}}})
 		case strings.Contains(q, "chatHistoryChanges"):
 			since, _ := body.Variables["since"].(string)
 			if since != "cc-1" {
@@ -673,6 +678,10 @@ func TestTopicsReactAndReply(t *testing.T) {
 	defer c.close()
 	if err := c.authenticate(); err != nil {
 		t.Fatal(err)
+	}
+	fs, err := c.hostedFiles("")
+	if err != nil || len(fs) != 1 || fs[0].Title != "Trip plan" || fs[0].At != 1797508592000 {
+		t.Fatalf("files (non-https must be dropped): %+v %v", fs, err)
 	}
 	ts, err := c.topics("")
 	if err != nil || len(ts) != 1 || ts[0].Title != "Jazz" || ts[0].Replies != 3 || ts[0].At != 1797508592000 {

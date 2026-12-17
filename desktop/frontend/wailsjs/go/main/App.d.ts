@@ -8,6 +8,8 @@ export function ConnectBrowser():Promise<main.Connected>;
 
 export function ConnectWithCookie(arg1:string):Promise<main.Connected>;
 
+export function Files(arg1:string):Promise<Array<main.UIHostedFile>>;
+
 export function HideWindow():Promise<void>;
 
 export function LoadOlder():Promise<main.Older>;

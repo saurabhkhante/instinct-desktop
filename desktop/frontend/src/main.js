@@ -5,7 +5,7 @@ import './style.css';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
-  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, React, Topics, TopicMessages, UpdateDraft, SignOut,
+  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, React, Topics, TopicMessages, Files, UpdateDraft, SignOut,
   SetNotifications, Notify, SetLayout, HideWindow,
 } from '../wailsjs/go/main/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
@@ -883,45 +883,65 @@ function ago(ms) {
   return new Date(ms).toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
+// Topic icons, by the name Instinct gives them. Anything unknown is a speech bubble.
+const ICON = (d) => `<svg viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const TOPIC_ICONS = {
+  calendar: ICON('<rect x="3.5" y="4.5" width="13" height="12" rx="2.5"/><path d="M3.5 8.5h13M7 3v3M13 3v3"/>'),
+  ticket: ICON('<path d="M3.5 7.5v-1a1.5 1.5 0 0 1 1.5-1.5h10a1.5 1.5 0 0 1 1.5 1.5v1a2.5 2.5 0 0 0 0 5v1a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-1a2.5 2.5 0 0 0 0-5z"/><path d="M12 5.5v2M12 12.5v2M12 9.3v1.4"/>'),
+  chat: ICON('<path d="M10 4c3.9 0 7 2.6 7 5.8s-3.1 5.8-7 5.8c-.9 0-1.8-.1-2.6-.4L4 16.5l.9-2.8C3.7 12.7 3 11.3 3 9.8 3 6.6 6.1 4 10 4z"/>'),
+  file: ICON('<path d="M6 3.5h5.5L15 7v8a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 5 15V5a1.5 1.5 0 0 1 1-1.5z"/><path d="M11.5 3.5V7H15"/>'),
+};
+const topicIcon = (name) => TOPIC_ICONS[name] || TOPIC_ICONS.chat;
+
+function drawerRow(iconHtml, title, when, onClick) {
+  const b = document.createElement('button');
+  b.className = 'topic-row';
+  const ic = document.createElement('span'); ic.className = 'topic-row-icon'; ic.innerHTML = iconHtml;
+  const t = document.createElement('span'); t.className = 'topic-row-title'; t.textContent = title;
+  const w = document.createElement('span'); w.className = 'topic-row-when'; w.textContent = when;
+  b.append(ic, t, w);
+  b.onclick = onClick;
+  return b;
+}
+
+function drawerNote(text) {
+  const n = document.createElement('div');
+  n.className = 'topics-empty';
+  n.textContent = text;
+  return n;
+}
+
+// The drawer, like the phone's: your topics, then the files Instinct has made.
 let topicSeq = 0;
 async function loadTopics(query = '') {
   const seq = ++topicSeq;
   ui.topicsBack.hidden = true;
   ui.topicsTitle.hidden = true;
   ui.topicsSearch.hidden = false;
-  try {
-    const list = await Topics(query);
-    if (seq !== topicSeq) return;
-    ui.topicsBody.textContent = '';
-    if (!list?.length) {
-      const n = document.createElement('div');
-      n.className = 'topics-empty';
-      n.textContent = query ? `Nothing matches "${query}".` : 'No topics yet. Instinct names them as you talk.';
-      ui.topicsBody.appendChild(n);
-      return;
+  const [topics, files] = await Promise.allSettled([Topics(query), Files(query)]);
+  if (seq !== topicSeq) return;
+  ui.topicsBody.textContent = '';
+  if (topics.status === 'rejected') {
+    ui.topicsBody.appendChild(drawerNote(`Could not load topics: ${errText(topics.reason)}`));
+  } else if (!topics.value?.length) {
+    ui.topicsBody.appendChild(drawerNote(query ? `No topic matches "${query}".` : 'No topics yet. Instinct names them as you talk.'));
+  } else {
+    for (const t of topics.value) {
+      ui.topicsBody.appendChild(drawerRow(topicIcon(t.icon), t.title || 'Untitled', t.at ? ago(t.at) : '', () => openTopic(t)));
     }
-    for (const t of list) {
-      const b = document.createElement('button');
-      b.className = 'topic-row';
-      const head = document.createElement('span'); head.className = 'topic-row-head';
-      const title = document.createElement('span'); title.className = 'topic-row-title'; title.textContent = t.title || 'Untitled';
-      const when = document.createElement('span'); when.className = 'topic-row-when'; when.textContent = t.at ? ago(t.at) : '';
-      head.append(title, when);
-      const prev = document.createElement('span'); prev.className = 'topic-row-preview';
-      prev.textContent = t.preview || '';
-      const count = document.createElement('span'); count.className = 'topic-row-count';
-      count.textContent = t.replies === 1 ? '1 reply' : `${t.replies || 0} replies`;
-      b.append(head, prev, count);
-      b.onclick = () => openTopic(t);
-      ui.topicsBody.appendChild(b);
+  }
+  const head = document.createElement('div');
+  head.className = 'drawer-head';
+  head.textContent = 'Files';
+  ui.topicsBody.appendChild(head);
+  if (files.status === 'rejected') {
+    ui.topicsBody.appendChild(drawerNote(`Could not load files: ${errText(files.reason)}`));
+  } else if (!files.value?.length) {
+    ui.topicsBody.appendChild(drawerNote(query ? `No file matches "${query}".` : 'Files that Instinct makes for you will be shown here.'));
+  } else {
+    for (const f of files.value) {
+      ui.topicsBody.appendChild(drawerRow(TOPIC_ICONS.file, f.title || 'Untitled file', f.at ? ago(f.at) : '', () => BrowserOpenURL(f.url)));
     }
-  } catch (e) {
-    if (seq !== topicSeq) return;
-    ui.topicsBody.textContent = '';
-    const n = document.createElement('div');
-    n.className = 'topics-empty';
-    n.textContent = `Could not load topics: ${errText(e)}`;
-    ui.topicsBody.appendChild(n);
   }
 }
 
