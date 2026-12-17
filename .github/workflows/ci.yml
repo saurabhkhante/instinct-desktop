@@ -40,3 +40,61 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "macOS" ]; then go test -race -count=1 ./...; else go test -count=1 ./...; fi
+
+  # Build the real app on each OS, launch it, check it stays up, and screenshot it.
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: desktop/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.3
+      - name: Linux dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev xvfb dbus-x11 imagemagick
+      - name: Build
+        run: |
+          TAGS=""; [ "$RUNNER_OS" = "Linux" ] && TAGS="-tags webkit2_41"
+          "$(go env GOPATH)/bin/wails" build $TAGS -trimpath
+      - name: Launch and screenshot (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "build\bin\Instinct Desktop.exe" -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) { Write-Error "app exited early with code $($p.ExitCode)"; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$PWD\smoke-windows.png")
+          Stop-Process -Id $p.Id -Force
+          Write-Output "app ran for 20s"
+      - name: Launch and screenshot (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 & export DISPLAY=:99; sleep 2
+          dbus-run-session -- "./build/bin/Instinct Desktop" > app.log 2>&1 & APP=$!
+          sleep 20
+          if ! kill -0 $APP 2>/dev/null; then echo "app exited early"; cat app.log; exit 1; fi
+          import -window root smoke-linux.png
+          kill $APP; echo "app ran for 20s"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ runner.os }}
+          path: desktop/smoke-*.png
