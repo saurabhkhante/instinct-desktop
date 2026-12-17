@@ -40,6 +40,10 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) domReady(ctx context.Context) {
+	if side := a.store.settings().Panel; side != "" {
+		a.applyLayout(side)
+		return
+	}
 	w := a.store.settings().Window
 	if w.Saved && onSomeScreen(ctx, w) {
 		wruntime.WindowSetPosition(ctx, w.X, w.Y)
@@ -47,7 +51,7 @@ func (a *App) domReady(ctx context.Context) {
 }
 
 func (a *App) beforeClose(ctx context.Context) bool {
-	if !wruntime.WindowIsMinimised(ctx) && !wruntime.WindowIsFullscreen(ctx) {
+	if a.store.settings().Panel == "" && !wruntime.WindowIsMinimised(ctx) && !wruntime.WindowIsFullscreen(ctx) {
 		wdt, h := wruntime.WindowGetSize(ctx)
 		x, y := wruntime.WindowGetPosition(ctx)
 		a.store.update(func(c *config) {
@@ -117,6 +121,8 @@ type Boot struct {
 	Notifications bool   `json:"notifications"`
 	CanNotify     bool   `json:"canNotify"`
 	Version       string `json:"version"`
+	Layout        string `json:"layout"` // "window", "right" or "left"
+	Hotkey        string `json:"hotkey"` // global show/hide shortcut, if this platform has one
 }
 
 func (a *App) Boot() Boot {
@@ -125,6 +131,11 @@ func (a *App) Boot() Boot {
 		Notifications: a.store.settings().Notifications,
 		CanNotify:     a.notifyOK,
 		Version:       Version,
+		Layout:        "window",
+		Hotkey:        globalHotkey,
+	}
+	if p := a.store.settings().Panel; p != "" {
+		b.Layout = p
 	}
 	if ss != nil {
 		b.HasSession, b.Source = true, ss.Source
@@ -291,6 +302,115 @@ func (a *App) Send(text, clientID string) error {
 	}
 	return c.send(text, clientID)
 }
+
+// SendFiles uploads attachments, then posts them with an optional caption.
+func (a *App) SendFiles(text, clientID string, files []OutgoingFile) error {
+	if len(files) == 0 {
+		return a.Send(text, clientID)
+	}
+	if len(files) > 10 {
+		return errors.New("attach up to 10 files at a time")
+	}
+	if clientID == "" {
+		clientID = randHex(16)
+	}
+	c, err := a.current()
+	if err != nil {
+		return err
+	}
+	ids := make([]string, 0, len(files))
+	for _, f := range files {
+		name, mimeType, data, err := f.decode()
+		if err != nil {
+			return err
+		}
+		id, err := c.api.upload(c.ctx, name, mimeType, data)
+		if err != nil {
+			if errors.Is(err, ErrAuth) {
+				c.expire()
+			}
+			return err
+		}
+		ids = append(ids, id)
+	}
+	return c.send(strings.TrimSpace(text), clientID, ids...)
+}
+
+// ---- layout: a normal window, or a slim panel docked to a screen edge -------------
+
+const (
+	panelWidth  = 400
+	panelMargin = 10
+)
+
+// SetLayout switches between "window", "right" and "left" and remembers it.
+func (a *App) SetLayout(layout string) string {
+	side := ""
+	if layout == "right" || layout == "left" {
+		side = layout
+	}
+	prev := a.store.settings().Panel
+	if prev == "" && side != "" && !wruntime.WindowIsMinimised(a.ctx) && !wruntime.WindowIsFullscreen(a.ctx) {
+		// Remember the free-floating window so we can put it back later.
+		wdt, h := wruntime.WindowGetSize(a.ctx)
+		x, y := wruntime.WindowGetPosition(a.ctx)
+		a.store.update(func(c *config) { c.Window = windowState{Width: wdt, Height: h, X: x, Y: y, Saved: true} })
+	}
+	a.store.update(func(c *config) { c.Panel = side })
+	a.applyLayout(side)
+	if side == "" {
+		return "window"
+	}
+	return side
+}
+
+func (a *App) applyLayout(side string) {
+	ctx := a.ctx
+	if side == "" {
+		wruntime.WindowSetAlwaysOnTop(ctx, false)
+		w := a.store.settings().Window
+		if w.Saved && w.Width >= 380 && w.Height >= 480 && onSomeScreen(ctx, w) {
+			wruntime.WindowSetSize(ctx, w.Width, w.Height)
+			wruntime.WindowSetPosition(ctx, w.X, w.Y)
+		} else {
+			wruntime.WindowSetSize(ctx, 480, 720)
+			wruntime.WindowCenter(ctx)
+		}
+		return
+	}
+	sw, sh := 1440, 900
+	if screens, err := wruntime.ScreenGetAll(ctx); err == nil {
+		for _, s := range screens {
+			if s.IsCurrent || (s.IsPrimary && sw == 1440 && sh == 900) {
+				sw, sh = s.Size.Width, s.Size.Height
+			}
+		}
+	}
+	x, y, h := panelDock(side, sw, sh)
+	wruntime.WindowUnfullscreen(ctx)
+	wruntime.WindowSetSize(ctx, panelWidth, h)
+	wruntime.WindowSetPosition(ctx, x, y)
+	wruntime.WindowSetAlwaysOnTop(ctx, true)
+}
+
+// panelDock places a full-height panel on one edge of a screen, clear of the
+// menu bar or taskbar.
+func panelDock(side string, screenW, screenH int) (x, y, h int) {
+	const top, bottom = 34, 56
+	h = screenH - top - bottom - 2*panelMargin
+	if h < 480 {
+		h = 480
+	}
+	y = top + panelMargin
+	x = screenW - panelWidth - panelMargin
+	if side == "left" {
+		x = panelMargin
+	}
+	return x, y, h
+}
+
+// HideWindow tucks the app away; the tray icon or hotkey brings it back.
+func (a *App) HideWindow() { hideApp(a) }
 
 // SignOut forgets the saved session and disconnects.
 func (a *App) SignOut() {

@@ -14,6 +14,10 @@ export function ConnectWithCookie(arg1) {
   return window['go']['main']['App']['ConnectWithCookie'](arg1);
 }
 
+export function HideWindow() {
+  return window['go']['main']['App']['HideWindow']();
+}
+
 export function LoadOlder() {
   return window['go']['main']['App']['LoadOlder']();
 }
@@ -28,6 +32,14 @@ export function Resume() {
 
 export function Send(arg1, arg2) {
   return window['go']['main']['App']['Send'](arg1, arg2);
+}
+
+export function SendFiles(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SendFiles'](arg1, arg2, arg3);
+}
+
+export function SetLayout(arg1) {
+  return window['go']['main']['App']['SetLayout'](arg1);
 }
 
 export function SetNotifications(arg1) {

@@ -114,3 +114,27 @@ stream drops for a while.
 - The device-code "enter a code" CLI login exists in the API but is restricted to Instinct staff, so it
   can't be used by normal accounts.
 - Connectors, files and WhatsApp linking aren't implemented by these clients.
+
+## Attachments
+
+Sending a file takes three steps:
+
+1. Reserve an upload. `sha256` is the **base64** (not hex) SHA-256 of the bytes.
+   ```
+   mutation ($input: CreateAppChatUploadInput!) {
+     createAppChatUpload(input: $input) {
+       uploadId uploadUrl uploadMethod uploadHeaders { name value }
+     }
+   }
+   # input: { mimeType: String!, byteSize: Int!, sha256: String!, filename: String, durationMs: Int }
+   ```
+2. Send the bytes to `uploadUrl` with `uploadMethod` and exactly the `uploadHeaders` returned. This is a
+   storage host, so do not send the session cookie.
+3. Send the message with `uploadIds: [uploadId, …]` in `SendPersistentChatMessageInput`.
+
+Messages in history carry `attachments { kind filename mimeType byteSize width height signedUrl thumbUrl
+screenUrl durationMs }`. The URLs are signed and expire.
+
+The stream also reports hidden work: `chat.changed` with `reason: "chat_event_created"` and
+`channel: "internal"` fires once per behind-the-scenes step. The desktop app counts these for its
+"Working on it, N steps" line; their content is not readable through the app channel.

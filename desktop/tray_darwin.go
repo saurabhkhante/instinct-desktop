@@ -64,6 +64,10 @@ func handleTray(action int) {
 	}
 }
 
+const globalHotkey = "⌃⌥I"
+
+func hideApp(a *App) { C.instinctHideApp() }
+
 func showWindow(a *App) {
 	wruntime.WindowUnminimise(a.ctx)
 	wruntime.Show(a.ctx)

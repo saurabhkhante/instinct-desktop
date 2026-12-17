@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -96,7 +98,7 @@ func TestToUIMessage(t *testing.T) {
 		t.Errorf("assistant: %+v", m)
 	}
 	m, _ = toUIMessage(parse(`{"id":"e3","message":{"role":"assistant","content":"","origin":{"agentDisplayName":"Scout"},"attachments":[{"kind":"IMAGE","filename":"a.png"},{"kind":"AUDIO"}]}}`))
-	if m.Who != "Scout" || m.Content != "📎 a.png\n📎 audio" {
+	if m.Who != "Scout" || m.Content != "" || len(m.Files) != 2 || m.Files[0] != (UIFile{Kind: "image", Name: "a.png"}) || m.Files[1].Kind != "audio" {
 		t.Errorf("attachments: %+v", m)
 	}
 	if _, ok := toUIMessage(parse(`{"id":"e4","message":{"role":"assistant","content":"  "}}`)); ok {
@@ -140,15 +142,20 @@ func TestCookieHeader(t *testing.T) {
 // ---- fake Instinct server ----------------------------------------------------------
 
 type fakeInstinct struct {
-	mu       sync.Mutex
-	events   []map[string]any
-	session  string // the cookie value currently accepted
-	rotateTo string // if set, the next GraphQL call rotates the session to this
-	expired  bool
-	tickets  int
-	streamFn func(w http.ResponseWriter, r *http.Request, flush func())
-	sent     []string
-	lastUA   string
+	reserved     []map[string]any
+	sentUploads  []any
+	stored       []byte
+	storedCookie string
+	storedSum    string
+	mu           sync.Mutex
+	events       []map[string]any
+	session      string // the cookie value currently accepted
+	rotateTo     string // if set, the next GraphQL call rotates the session to this
+	expired      bool
+	tickets      int
+	streamFn     func(w http.ResponseWriter, r *http.Request, flush func())
+	sent         []string
+	lastUA       string
 }
 
 func (f *fakeInstinct) addEvent(role, content, cid string) string {
@@ -164,6 +171,14 @@ func (f *fakeInstinct) addEvent(role, content, cid string) string {
 
 func (f *fakeInstinct) handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("/storage/", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		f.mu.Lock()
+		f.stored = b
+		f.storedCookie = r.Header.Get("Cookie")
+		f.storedSum = r.Header.Get("x-checksum")
+		f.mu.Unlock()
+	})
 	mux.HandleFunc("/-/api/graphql", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Query     string         `json:"query"`
@@ -195,10 +210,22 @@ func (f *fakeInstinct) handler() http.Handler {
 			f.tickets++
 			f.mu.Unlock()
 			reply(map[string]any{"createClientEventsTicket": map[string]any{"ticket": "t", "streamUrl": "/client-events/ticket-stream"}})
+		case strings.Contains(q, "createAppChatUpload"):
+			in := body.Variables["input"].(map[string]any)
+			f.mu.Lock()
+			f.reserved = append(f.reserved, in)
+			f.mu.Unlock()
+			reply(map[string]any{"createAppChatUpload": map[string]any{
+				"uploadId": "up-1", "uploadUrl": "https://" + r.Host + "/storage/up-1?sig=x", "uploadMethod": "PUT",
+				"uploadHeaders": []map[string]any{{"name": "x-checksum", "value": in["sha256"]}},
+			}})
 		case strings.Contains(q, "sendPersistentChatMessage"):
 			in := body.Variables["input"].(map[string]any)
 			f.mu.Lock()
 			f.sent = append(f.sent, in["message"].(string))
+			if ids, ok := in["uploadIds"].([]any); ok {
+				f.sentUploads = append(f.sentUploads, ids...)
+			}
 			f.mu.Unlock()
 			f.addEvent("user", in["message"].(string), in["clientMessageId"].(string))
 			reply(map[string]any{"sendPersistentChatMessage": map[string]any{"chatId": "chat-1"}})
@@ -474,5 +501,51 @@ func TestSendRoundTrip(t *testing.T) {
 	}
 	if len(f.sent) != 1 || f.sent[0] != "hi there" {
 		t.Fatalf("sent %v", f.sent)
+	}
+}
+
+func TestUploadThenSend(t *testing.T) {
+	f, srv := newFake(t)
+	api := testAPI(t, srv, nil)
+	c := newConn(context.Background(), api, &recorder{})
+	defer c.close()
+	if err := c.authenticate(); err != nil {
+		t.Fatal(err)
+	}
+	name, mimeType, data, err := OutgoingFile{Name: "../cat.png", Data: base64.StdEncoding.EncodeToString([]byte("pngbytes"))}.decode()
+	if err != nil || name != "cat.png" || mimeType != "image/png" {
+		t.Fatalf("decode: %q %q %v", name, mimeType, err)
+	}
+	id, err := api.upload(c.ctx, name, mimeType, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.send("", "cid-1", id); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	sum := sha256.Sum256([]byte("pngbytes"))
+	want := base64.StdEncoding.EncodeToString(sum[:])
+	if len(f.reserved) != 1 || f.reserved[0]["sha256"] != want || f.reserved[0]["byteSize"] != float64(8) || f.reserved[0]["filename"] != "cat.png" {
+		t.Errorf("reservation: %+v", f.reserved)
+	}
+	if string(f.stored) != "pngbytes" || f.storedSum != want {
+		t.Errorf("stored %q with checksum header %q", f.stored, f.storedSum)
+	}
+	if f.storedCookie != "" {
+		t.Errorf("session cookie leaked to storage: %q", f.storedCookie)
+	}
+	if len(f.sentUploads) != 1 || f.sentUploads[0] != "up-1" {
+		t.Errorf("message uploads: %v", f.sentUploads)
+	}
+	if _, _, _, err := (OutgoingFile{Name: "x", Data: "!!"}).decode(); err == nil {
+		t.Error("bad base64 accepted")
+	}
+	if x, _, h := panelDock("right", 1440, 900); x != 1440-panelWidth-panelMargin || h < 480 {
+		t.Errorf("panelDock right: x=%d h=%d", x, h)
+	}
+	if x, _, _ := panelDock("left", 1440, 900); x != panelMargin {
+		t.Errorf("panelDock left: x=%d", x)
 	}
 }

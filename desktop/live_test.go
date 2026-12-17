@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"testing"
@@ -138,4 +139,45 @@ func TestLiveSend(t *testing.T) {
 	if !echoed || !replied {
 		t.Fatal("didn't see the echo and a reply within 90s")
 	}
+}
+
+// TestLiveUpload reserves an upload and sends a tiny PNG to storage. It does
+// NOT post a message; the upload is simply never attached to anything.
+//
+//	INSTINCT_LIVE_UPLOAD=1 INSTINCT_COOKIE='…' go test -run LiveUpload -v
+func TestLiveUpload(t *testing.T) {
+	if os.Getenv("INSTINCT_LIVE_UPLOAD") == "" {
+		t.Skip("set INSTINCT_LIVE_UPLOAD=1 to upload a test image to the real API")
+	}
+	cookies := parseCookieInput(os.Getenv("INSTINCT_COOKIE"))
+	if f := os.Getenv("INSTINCT_SESSION_FILE"); cookies == nil && f != "" {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var s struct {
+			Cookies []struct{ Name, Value string } `json:"cookies"`
+		}
+		if err := json.Unmarshal(b, &s); err != nil {
+			t.Fatal(err)
+		}
+		cookies = map[string]string{}
+		for _, c := range s.Cookies {
+			cookies[c.Name] = c.Value
+		}
+	}
+	if cookies == nil {
+		t.Fatal("no cookie: set INSTINCT_COOKIE or INSTINCT_SESSION_FILE")
+	}
+	api, err := newAPIClient(cookies, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1x1 transparent PNG.
+	png, _ := base64.StdEncoding.DecodeString("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
+	id, err := api.upload(context.Background(), "desktop-test.png", "image/png", png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("uploaded, id prefix %.10s…", id)
 }

@@ -136,8 +136,16 @@ type historyEvent struct {
 			AgentDisplayName string `json:"agentDisplayName"`
 		} `json:"origin"`
 		Attachments []struct {
-			Kind     string `json:"kind"`
-			Filename string `json:"filename"`
+			Kind       string `json:"kind"`
+			Filename   string `json:"filename"`
+			MimeType   string `json:"mimeType"`
+			ByteSize   int64  `json:"byteSize"`
+			Width      int    `json:"width"`
+			Height     int    `json:"height"`
+			SignedURL  string `json:"signedUrl"`
+			ThumbURL   string `json:"thumbUrl"`
+			ScreenURL  string `json:"screenUrl"`
+			DurationMs int64  `json:"durationMs"`
 		} `json:"attachments"`
 	} `json:"message"`
 	Error *struct {
@@ -150,12 +158,39 @@ type historyEvent struct {
 
 // UIMessage is what the frontend renders.
 type UIMessage struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"` // user | assistant | tool | error
-	Who      string `json:"who,omitempty"`
-	Content  string `json:"content"`
-	At       int64  `json:"at"` // unix ms
-	ClientID string `json:"clientId,omitempty"`
+	ID       string   `json:"id"`
+	Kind     string   `json:"kind"` // user | assistant | tool | error
+	Who      string   `json:"who,omitempty"`
+	Content  string   `json:"content"`
+	At       int64    `json:"at"` // unix ms
+	ClientID string   `json:"clientId,omitempty"`
+	Files    []UIFile `json:"files,omitempty"`
+}
+
+// UIFile is an attachment on a message. URLs are short-lived signed links.
+type UIFile struct {
+	Kind       string `json:"kind"` // image | audio | video | file
+	Name       string `json:"name"`
+	Mime       string `json:"mime,omitempty"`
+	Size       int64  `json:"size,omitempty"`
+	URL        string `json:"url,omitempty"`     // full file
+	Preview    string `json:"preview,omitempty"` // screen-sized image, when there is one
+	Width      int    `json:"width,omitempty"`
+	Height     int    `json:"height,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+}
+
+func fileKind(kind, mimeType string) string {
+	k, m := strings.ToLower(kind), strings.ToLower(mimeType)
+	for _, want := range []string{"image", "audio", "video"} {
+		if strings.HasPrefix(m, want+"/") || strings.Contains(k, want) {
+			return want
+		}
+	}
+	if strings.Contains(k, "voice") {
+		return "audio"
+	}
+	return "file"
 }
 
 const historyEventFields = `
@@ -163,7 +198,7 @@ const historyEventFields = `
 	message {
 		role content clientMessageId
 		origin { agentDisplayName }
-		attachments { kind filename }
+		attachments { kind filename mimeType byteSize width height signedUrl thumbUrl screenUrl durationMs }
 	}
 	error { message }
 	toolInvocation { toolName }`
@@ -174,19 +209,21 @@ func toUIMessage(e historyEvent) (UIMessage, bool) {
 	case e.Message != nil:
 		content := strings.TrimSpace(e.Message.Content)
 		for _, a := range e.Message.Attachments {
-			label := a.Filename
-			if label == "" {
-				label = strings.ToLower(a.Kind)
+			name := a.Filename
+			kind := fileKind(a.Kind, a.MimeType)
+			if name == "" {
+				name = kind
 			}
-			if label == "" {
-				label = "file"
+			preview := a.ScreenURL
+			if preview == "" {
+				preview = a.ThumbURL
 			}
-			if content != "" {
-				content += "\n"
-			}
-			content += "📎 " + label
+			m.Files = append(m.Files, UIFile{
+				Kind: kind, Name: name, Mime: a.MimeType, Size: a.ByteSize, URL: a.SignedURL, Preview: preview,
+				Width: a.Width, Height: a.Height, DurationMs: a.DurationMs,
+			})
 		}
-		if content == "" {
+		if content == "" && len(m.Files) == 0 {
 			return m, false
 		}
 		m.Content = content

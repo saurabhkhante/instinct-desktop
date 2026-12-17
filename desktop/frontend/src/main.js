@@ -5,8 +5,8 @@ import './style.css';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
-  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, Send, SignOut,
-  SetNotifications, Notify,
+  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, Send, SendFiles, SignOut,
+  SetNotifications, Notify, SetLayout, HideWindow,
 } from '../wailsjs/go/main/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
 
@@ -21,6 +21,8 @@ const ui = {
   log: $('log'), older: $('older'), messages: $('messages'), empty: $('empty'), jump: $('jump'),
   activity: $('activity'), activityLabel: $('activityLabel'), activityMeta: $('activityMeta'),
   themeItem: $('themeItem'), themeVal: $('themeVal'),
+  layoutItem: $('layoutItem'), layoutVal: $('layoutVal'), hotkeyNote: $('hotkeyNote'),
+  tray: $('tray'), attach: $('attach'), filePick: $('filePick'), composerErr: $('composerErr'), drop: $('drop'),
   gate: $('gate'), connectBtn: $('connectBtn'), gateErr: $('gateErr'),
   pasteToggle: $('pasteToggle'), pastePanel: $('pastePanel'), pasteInput: $('pasteInput'), pasteBtn: $('pasteBtn'),
   composer: $('composer'), input: $('input'), send: $('send'),
@@ -46,6 +48,8 @@ const state = {
   lastDay: '',
   firstDay: '',
   busy: false,
+  files: [], // attachments waiting in the composer: { name, mime, size, data (base64), url (blob) }
+  layout: 'window',
 };
 
 const errText = (e) => (e && e.message) ? e.message : String(e ?? 'Something went wrong');
@@ -124,6 +128,55 @@ function linkCard(el) {
   a.append(glyph, text);
 }
 
+const sizeLabel = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : n ? `${n} B` : '');
+const extLabel = (name) => ((name || '').includes('.') ? name.split('.').pop().slice(0, 4).toUpperCase() : 'FILE');
+
+function fileChip(f) {
+  const a = document.createElement('a');
+  a.className = 'filechip';
+  if (f.url && !f.url.startsWith('blob:')) a.href = f.url;
+  const glyph = document.createElement('span');
+  glyph.className = 'chip-glyph';
+  glyph.textContent = extLabel(f.name);
+  const text = document.createElement('span');
+  text.style.minWidth = '0';
+  const name = document.createElement('div'); name.className = 'filechip-name'; name.textContent = f.name || 'Attachment';
+  const size = document.createElement('div'); size.className = 'filechip-size'; size.textContent = sizeLabel(f.size) || f.kind;
+  text.append(name, size);
+  a.append(glyph, text);
+  return a;
+}
+
+// Attachments on a message: pictures inline, sound playable, anything else as a chip.
+function filesBlock(files) {
+  const box = document.createElement('div');
+  box.className = 'files';
+  for (const f of files) {
+    const src = f.preview || f.url;
+    if (f.kind === 'image' && src) {
+      const a = document.createElement('a');
+      a.className = 'shot';
+      if (f.url && !f.url.startsWith('blob:')) a.href = f.url;
+      const img = document.createElement('img');
+      img.alt = f.name || 'Image';
+      img.loading = 'lazy';
+      if (f.width && f.height) { img.width = f.width; img.height = f.height; }
+      // Signed links expire; fall back to a plain chip rather than a broken picture.
+      img.onerror = () => a.replaceWith(fileChip(f));
+      img.src = src;
+      a.appendChild(img);
+      box.appendChild(a);
+    } else if (f.kind === 'audio' && f.url) {
+      const au = document.createElement('audio');
+      au.controls = true; au.preload = 'none'; au.src = f.url;
+      box.appendChild(au);
+    } else {
+      box.appendChild(fileChip(f));
+    }
+  }
+  return box;
+}
+
 function metaLine(m) {
   const meta = document.createElement('div');
   meta.className = 'meta';
@@ -137,10 +190,14 @@ function metaLine(m) {
 function userTurn(text, m = {}) {
   const el = document.createElement('div');
   el.className = 'turn me';
-  const bubble = document.createElement('div');
-  bubble.className = 'bubble';
-  bubble.textContent = text;
-  el.append(bubble, metaLine(m));
+  if (m.files?.length) el.appendChild(filesBlock(m.files));
+  if (text) {
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    bubble.textContent = text;
+    el.appendChild(bubble);
+  }
+  el.appendChild(metaLine(m));
   return el;
 }
 
@@ -171,7 +228,9 @@ function buildBubble(m) {
         setTimeout(() => { copy.textContent = 'Copy'; }, 1500);
       };
       meta.appendChild(copy);
-      el.append(body, meta);
+      if (m.content) el.appendChild(body);
+      if (m.files?.length) el.appendChild(filesBlock(m.files));
+      el.appendChild(meta);
       break;
     }
     case 'tool':
@@ -321,7 +380,7 @@ function setConn(s, detail = '') {
     ui.bannerText.textContent = 'Your Instinct session expired.';
     showBannerAction('Connect again', () => showGate(detail || 'Your session expired. Sign in at app.instinct.com, then connect again.'));
   }
-  ui.send.disabled = s !== 'live';
+  refreshSend();
   refreshTyping();
 }
 
@@ -421,7 +480,7 @@ function newClientId() {
   return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
-async function deliver(text, clientId, bubble) {
+async function deliver(text, clientId, bubble, files = []) {
   const time = bubble.querySelector('.time');
   bubble.classList.add('pending');
   bubble.classList.remove('failed');
@@ -430,7 +489,12 @@ async function deliver(text, clientId, bubble) {
   state.awaitingUntil = Date.now() + 45000;
   refreshTyping();
   try {
-    await Send(text, clientId);
+    if (files.length) {
+      time.textContent = files.length === 1 ? 'Uploading…' : `Uploading ${files.length} files…`;
+      await SendFiles(text, clientId, files.map(({ name, mime, data }) => ({ name, mime, data })));
+    } else {
+      await Send(text, clientId);
+    }
     bubble.classList.remove('pending');
     time.textContent = timeLabel(Date.now());
   } catch (e) {
@@ -442,16 +506,20 @@ async function deliver(text, clientId, bubble) {
     r.className = 'retry';
     time.textContent = `Not sent: ${errText(e)}`;
     r.textContent = 'Try again';
-    r.onclick = () => deliver(text, clientId, bubble);
+    r.onclick = () => deliver(text, clientId, bubble, files);
     bubble.querySelector('.meta').appendChild(r);
   }
 }
 
 function send() {
   const text = ui.input.value.trim();
-  if (!text || state.connState !== 'live') return;
+  const files = state.files;
+  if ((!text && !files.length) || state.connState !== 'live') return;
   const clientId = newClientId();
-  const bubble = userTurn(text);
+  const bubble = userTurn(text, { files: files.map((f) => ({ kind: f.mime.startsWith('image/') ? 'image' : 'file', name: f.name, size: f.size, url: f.url })) });
+  state.files = [];
+  renderTray();
+  localStorage.removeItem('draft');
   bubble.classList.add('fresh');
   state.pending.set(clientId, bubble);
   const day = dayLabel(Date.now());
@@ -464,8 +532,99 @@ function send() {
   ui.input.value = '';
   autosize();
   scrollToBottom();
-  deliver(text, clientId, bubble);
+  deliver(text, clientId, bubble, files);
 }
+
+// ---- attachments ----------------------------------------------------------------
+
+const MAX_FILE = 25 * 1024 * 1024;
+const MAX_FILES = 10;
+let composerErrTimer = null;
+function composerError(msg) {
+  ui.composerErr.textContent = msg;
+  ui.composerErr.hidden = !msg;
+  clearTimeout(composerErrTimer);
+  if (msg) composerErrTimer = setTimeout(() => composerError(''), 5000);
+}
+
+const readBase64 = (file) => new Promise((resolve, reject) => {
+  const r = new FileReader();
+  r.onload = () => resolve(String(r.result).split(',')[1] || '');
+  r.onerror = () => reject(r.error);
+  r.readAsDataURL(file);
+});
+
+async function addFiles(list) {
+  for (const file of list) {
+    if (state.files.length >= MAX_FILES) { composerError(`You can attach up to ${MAX_FILES} files at a time.`); break; }
+    if (file.size > MAX_FILE) { composerError(`${file.name} is larger than 25 MB.`); continue; }
+    if (!file.size) continue;
+    try {
+      const data = await readBase64(file);
+      const mime = file.type || 'application/octet-stream';
+      const pasted = !file.name || /^image\.(png|jpe?g|gif|webp)$/i.test(file.name);
+      const name = pasted && mime.startsWith('image/') ? `Pasted image.${mime.split('/')[1].replace('jpeg', 'jpg')}` : file.name;
+      state.files.push({ name, mime, size: file.size, data, url: URL.createObjectURL(file) });
+    } catch {
+      composerError(`Couldn't read ${file.name}.`);
+    }
+  }
+  renderTray();
+  ui.input.focus();
+}
+
+function renderTray() {
+  ui.tray.textContent = '';
+  ui.tray.hidden = state.files.length === 0;
+  state.files.forEach((f, i) => {
+    const chip = document.createElement('div');
+    const isImage = f.mime.startsWith('image/');
+    chip.className = 'chip' + (isImage ? ' image' : '');
+    if (isImage) {
+      const img = document.createElement('img');
+      img.src = f.url; img.alt = f.name;
+      chip.appendChild(img);
+    } else {
+      const g = document.createElement('span');
+      g.className = 'chip-glyph'; g.textContent = extLabel(f.name);
+      chip.appendChild(g);
+    }
+    const name = document.createElement('span');
+    name.className = 'chip-name'; name.textContent = f.name;
+    const x = document.createElement('button');
+    x.className = 'chip-x'; x.textContent = '×'; x.setAttribute('aria-label', `Remove ${f.name}`);
+    x.onclick = () => { state.files.splice(i, 1); renderTray(); };
+    chip.append(name, x);
+    ui.tray.appendChild(chip);
+  });
+  refreshSend();
+}
+
+function refreshSend() {
+  ui.send.disabled = state.connState !== 'live' || (!ui.input.value.trim() && !state.files.length);
+}
+
+ui.attach.addEventListener('click', () => ui.filePick.click());
+ui.filePick.addEventListener('change', () => { addFiles([...ui.filePick.files]); ui.filePick.value = ''; });
+ui.input.addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;
+  e.preventDefault();
+  addFiles(files);
+});
+
+// Drag files anywhere onto the window.
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => { if (!hasFiles(e) || !ui.gate.hidden) return; e.preventDefault(); dragDepth += 1; ui.drop.hidden = false; });
+window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener('dragleave', () => { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) ui.drop.hidden = true; });
+window.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0; ui.drop.hidden = true;
+  if (ui.gate.hidden) addFiles([...e.dataTransfer.files]);
+});
 
 function autosize() {
   ui.input.style.height = 'auto';
@@ -483,7 +642,7 @@ function plain(md) {
 function maybeNotify(m) {
   if (!ui.notifyToggle.checked) return;
   if (!document.hidden && document.hasFocus()) return;
-  Notify(m.kind === 'error' ? 'Instinct error' : (m.who || 'Instinct'), plain(m.content));
+  Notify(m.kind === 'error' ? 'Instinct error' : (m.who || 'Instinct'), plain(m.content) || (m.files?.length ? 'Sent an attachment' : ''));
 }
 
 // ---- menu -----------------------------------------------------------------------
@@ -500,7 +659,12 @@ ui.menuBtn.addEventListener('click', (e) => {
   ui.menuBtn.setAttribute('aria-expanded', String(open));
 });
 document.addEventListener('click', (e) => { if (!ui.menu.contains(e.target)) closeMenu(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!ui.menu.hidden) { closeMenu(); return; }
+  // Docked, Escape puts the panel away; the hotkey or menu-bar icon brings it back.
+  if (state.layout !== 'window' && ui.gate.hidden) HideWindow();
+});
 $('reconnectItem').addEventListener('click', reconnect);
 $('signOutItem').addEventListener('click', signOut);
 ui.notifyToggle.addEventListener('change', () => SetNotifications(ui.notifyToggle.checked));
@@ -522,6 +686,19 @@ ui.themeItem.addEventListener('click', (e) => {
   applyTheme();
 });
 applyTheme();
+// Layout: a normal window, or a slim panel docked to a screen edge that stays on top.
+const layouts = ['window', 'right', 'left'];
+const layoutNames = { window: 'Window', right: 'Docked right', left: 'Docked left' };
+function showLayout(l) {
+  state.layout = layouts.includes(l) ? l : 'window';
+  ui.layoutVal.textContent = layoutNames[state.layout];
+  document.body.classList.toggle('docked', state.layout !== 'window');
+}
+ui.layoutItem.addEventListener('click', async (e) => {
+  e.stopPropagation();
+  showLayout(await SetLayout(layouts[(layouts.indexOf(state.layout) + 1) % layouts.length]));
+});
+
 
 // A small hello from the person who started this. Click the version five times.
 let eggClicks = 0;
@@ -558,7 +735,11 @@ ui.input.addEventListener('keydown', (e) => {
     send();
   }
 });
-ui.input.addEventListener('input', autosize);
+ui.input.addEventListener('input', () => {
+  autosize();
+  refreshSend();
+  localStorage.setItem('draft', ui.input.value);
+});
 
 ui.log.addEventListener('scroll', () => { if (nearBottom()) ui.jump.hidden = true; });
 ui.jump.addEventListener('click', scrollToBottom);
@@ -625,6 +806,10 @@ EventsOn('menu:focus', () => { if (ui.gate.hidden) ui.input.focus(); else ui.con
   ui.notifyToggle.checked = !!b.notifications;
   ui.notifyRow.hidden = !b.canNotify;
   ui.menuFoot.textContent = `Instinct Desktop ${b.version}, unofficial`;
+  showLayout(b.layout);
+  if (b.hotkey) { ui.hotkeyNote.textContent = `Show or hide from anywhere: ${b.hotkey}`; ui.hotkeyNote.hidden = false; }
+  ui.input.value = localStorage.getItem('draft') || '';
+  autosize();
   if (!b.hasSession) {
     showGate('');
     return;

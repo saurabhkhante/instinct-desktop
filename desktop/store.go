@@ -34,6 +34,7 @@ type windowState struct {
 type config struct {
 	Notifications bool        `json:"notifications"`
 	Window        windowState `json:"window"`
+	Panel         string      `json:"panel"` // "", "right" or "left": docked to a screen edge
 }
 
 type store struct {

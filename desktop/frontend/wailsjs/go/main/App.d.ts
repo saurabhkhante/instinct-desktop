@@ -8,6 +8,8 @@ export function ConnectBrowser():Promise<main.Connected>;
 
 export function ConnectWithCookie(arg1:string):Promise<main.Connected>;
 
+export function HideWindow():Promise<void>;
+
 export function LoadOlder():Promise<main.Older>;
 
 export function Notify(arg1:string,arg2:string):Promise<void>;
@@ -15,6 +17,10 @@ export function Notify(arg1:string,arg2:string):Promise<void>;
 export function Resume():Promise<main.Connected>;
 
 export function Send(arg1:string,arg2:string):Promise<void>;
+
+export function SendFiles(arg1:string,arg2:string,arg3:Array<main.OutgoingFile>):Promise<void>;
+
+export function SetLayout(arg1:string):Promise<string>;
 
 export function SetNotifications(arg1:boolean):Promise<void>;
 

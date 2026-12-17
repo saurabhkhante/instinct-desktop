@@ -241,13 +241,16 @@ func (c *conn) expire() {
 
 // ---- sending -------------------------------------------------------------------
 
-func (c *conn) send(text, clientID string) error {
+func (c *conn) send(text, clientID string, uploadIDs ...string) error {
 	q := `mutation ($input: SendPersistentChatMessageInput!) {
 		sendPersistentChatMessage(input: $input) { chatId }
 	}`
 	v := map[string]any{"input": map[string]any{
 		"source": "APP", "message": text, "draftEdits": []any{}, "clientMessageId": clientID,
 	}}
+	if len(uploadIDs) > 0 {
+		v["input"].(map[string]any)["uploadIds"] = uploadIDs
+	}
 	var d struct {
 		R *struct{ ChatID string } `json:"sendPersistentChatMessage"`
 	}
