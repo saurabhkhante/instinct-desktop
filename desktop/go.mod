@@ -7,8 +7,11 @@ require (
 	github.com/bogdanfinn/tls-client v1.18.1
 	github.com/browserutils/kooky v0.2.10
 	github.com/browserutils/sqlite3 v0.0.2
+	github.com/energye/systray v1.0.3
 	github.com/wailsapp/wails/v2 v2.17.3
 	github.com/zalando/go-keyring v0.2.7
+	golang.design/x/hotkey v0.6.6
+	golang.org/x/sys v0.48.0
 )
 
 require (
@@ -52,6 +55,5 @@ require (
 	github.com/wailsapp/go-webview2 v1.0.22 // indirect
 	golang.org/x/crypto v0.57.0 // indirect
 	golang.org/x/net v0.60.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
 )

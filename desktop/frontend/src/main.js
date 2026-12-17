@@ -1026,7 +1026,8 @@ ui.themeItem.addEventListener('click', (e) => {
 applyTheme();
 // Layout: a normal window, or a slim panel docked to a screen edge that stays on top.
 const layouts = ['window', 'right', 'left'];
-const layoutNames = { window: 'Window', right: 'Docked right', left: 'Docked left', menubar: 'Under menu bar icon' };
+const onWindows = /Windows/.test(navigator.userAgent);
+const layoutNames = { window: 'Window', right: 'Docked right', left: 'Docked left', menubar: onWindows ? 'Popup by the tray icon' : 'Under menu bar icon' };
 function showLayout(l) {
   state.layout = layouts.includes(l) ? l : 'window';
   ui.layoutVal.textContent = layoutNames[state.layout];

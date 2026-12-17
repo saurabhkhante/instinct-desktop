@@ -46,7 +46,9 @@ SmartScreen may say "Windows protected your PC". Click **More info → Run anywa
 Can't use a browser import (for example, Chrome on Windows)? Choose **Paste a session cookie instead** on
 the connect screen and follow the steps shown.
 
-**Shortcuts:** Enter sends · Shift-Enter for a new line · ⌘R reconnect · ⌃⌥I show/hide from anywhere (macOS).
+**Shortcuts:** Enter sends · Shift-Enter for a new line · ⌘R reconnect · ⌃⌥I (macOS) or Ctrl+Alt+I (Windows) show/hide from anywhere · right-click a message to react, reply or copy.
+
+**Menu bar and tray:** on macOS and Windows the app keeps an icon in the menu bar or notification area. Click it to open the chat; choose Layout in the menu to make it a small popup by the icon.
 
 ## Build it yourself
 

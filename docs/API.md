@@ -141,3 +141,13 @@ The stream also reports hidden work: `chat.changed` with `reason: "chat_event_cr
 
 Read receipts: each of your messages in history has `message.readAt`, and the stream sends
 `chat.changed` with `reason: "message_read"`, `channel: "app"` and `readAt` when Instinct reads one.
+
+Reactions, replies, link previews: a history message carries `reactions { user instinct }` (emoji),
+`replyTo { preview }`, `linkPreview { url title description imageUrl place { name } }`, `location { lat lng }`
+and `threadId` / `threadTitle`. To react, call `sendPersistentChatMessage` with an empty `message`,
+no `clientMessageId`, and `reaction: { targetEventId, emoji }`. To answer one message, add `replyToEventId`.
+
+Topics: `chatThreads(chatId, limit, cursor) { threads { id title icon preview replyCount lastActivityAt } }`,
+`chatThreadSearch(chatId, query, limit)` with the same shape, and `chatThread(chatId, threadId, limit)`
+for one topic's events. Other event kinds in history: `interaction` (Instinct asking for a decision),
+`interactionResponse`, and `draftField`.
