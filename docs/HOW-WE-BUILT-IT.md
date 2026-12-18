@@ -125,14 +125,19 @@ The live feed only says "something changed". The app never trusts it for content
   has no position yet, so placement retries until it does.
 - **One wide card made the whole chat scroll sideways.** Every block in the
   conversation now has a maximum width tied to the column.
+- **The web view can't ask macOS for your location.** Wails doesn't answer WebKit's
+  geolocation request, so "Share my location" failed without ever showing a prompt.
+  The app now asks Core Location itself (`location_darwin.m`).
+- **Right-clicking a word selects it first on macOS.** The app kept the normal text menu
+  whenever something was selected, so right-clicking message text never showed react
+  or reply. It now checks for a selection made before the click.
+- **Your own map pin and links rendered as nothing.** Cards were only drawn for
+  Instinct's messages, so a location you shared showed as an empty bubble.
 
 ## What is not built yet
 
 - A still frame for a video you send. The app makes one and uploads it when Instinct
   offers a place for it, but Instinct offered none for the clip we tried.
-- Recording a voice note and sharing your location from the + menu: the app window
-  reports both as available, and both sends work when called directly, but the
-  microphone and location prompts have not been clicked through by a person.
 - What a failed send looks like. The app stops the status line and refetches on
   `chat_send_refused`, `chat_send_exhausted`, `desktop_chat_failed` and
   `desktop_chat_no_response`, but none of these has been seen live.
@@ -144,6 +149,8 @@ The live feed only says "something changed". The app never trusts it for content
   plan or device prompt has been seen live.
 - A step can be opened to see what it was asked to do (`toolInvocation.arguments`), and a
   message sent with edited drafts says so (`sentDraftEdits`). Both are tested with sample
-  data only: the login used for live checks ended before they could be read live.
+  data only. In a live run (sending an email, seven steps) the steps showed while
+  Instinct worked, but none were left in the history afterwards, so there was nothing
+  to open.
 - The Windows tray, shortcut and popup compile and pass a launch check, but have not
   been tried by a person on a real Windows machine.

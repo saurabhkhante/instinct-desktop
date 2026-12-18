@@ -333,6 +333,25 @@ func (a *App) LinkPreview(link string) *UILink {
 	return p
 }
 
+var (
+	errLocationDenied   = errors.New("location is turned off for Instinct Desktop. Turn it on in System Settings → Privacy & Security → Location Services")
+	errNoNativeLocation = errors.New("no native location on this system")
+)
+
+// ShareMyLocation finds where the computer is and shares it with Instinct.
+// It reports native=false where the system has no native lookup, so the
+// window can fall back to the web view's geolocation.
+func (a *App) ShareMyLocation(clientID string) (native bool, err error) {
+	lat, lng, err := currentLocation()
+	if errors.Is(err, errNoNativeLocation) {
+		return false, nil
+	}
+	if err != nil {
+		return true, err
+	}
+	return true, a.SendLocation(lat, lng, clientID)
+}
+
 // SendLocation shares a place with Instinct.
 func (a *App) SendLocation(lat, lng float64, clientID string) error {
 	if lat < -90 || lat > 90 || lng < -180 || lng > 180 || (lat == 0 && lng == 0) {

@@ -5,7 +5,7 @@ import './style.css';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
-  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, ReactTo, LinkPreview, SendLocation, Topics, TopicMessages, Files, UpdateDraft, SignOut, Contact,
+  Boot, Resume, ConnectBrowser, ConnectWithCookie, LoadOlder, SendReply, ReactTo, LinkPreview, SendLocation, ShareMyLocation, Topics, TopicMessages, Files, UpdateDraft, SignOut, Contact,
   SetNotifications, Notify, SetLayout, HideWindow,
 } from '../wailsjs/go/main/App';
 import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime';
@@ -507,7 +507,10 @@ function userTurn(text, m = {}) {
   el.className = 'turn me';
   decorate(el, m);
   if (m.files?.length) el.appendChild(filesBlock(m.files));
-  if (text) {
+  // A place or link you shared shows as its card, like Instinct's do.
+  const card = m.link ? linkCard(m.link) : null;
+  if (card) el.appendChild(card);
+  if (text && !(card && onlyUrl(text))) {
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
     bubble.textContent = text;
@@ -1081,9 +1084,16 @@ function openActions(el, x, y, fileIndex = -1) {
   ui.actions.style.top = `${Math.max(8, Math.min(y, innerHeight - r.height - 8))}px`;
 }
 
+// macOS selects the word under the pointer on right-click, before 'contextmenu'
+// fires, so remember whether text was already selected when the button went down.
+let selectedBeforeRightClick = false;
+ui.messages.addEventListener('mousedown', (e) => {
+  if (e.button === 2 || (e.button === 0 && e.ctrlKey)) selectedBeforeRightClick = !!getSelection()?.toString();
+});
 ui.messages.addEventListener('contextmenu', (e) => {
   const el = e.target.closest('.turn');
-  if (!el || getSelection()?.toString()) return; // keep the normal menu for selected text
+  if (!el || selectedBeforeRightClick) return; // keep the normal menu for text the person selected
+  getSelection()?.removeAllRanges(); // drop the word macOS just selected
   e.preventDefault();
   // With several attachments, aim at the one under the pointer.
   const file = e.target.closest('[data-file]');
@@ -1192,7 +1202,7 @@ async function openTopic(t) {
     for (const m of msgs || []) {
       const day = m.at ? dayLabel(m.at) : last;
       if (day && day !== last) { wrap.appendChild(dayDivider(day)); last = day; }
-      const el = buildBubble({ ...m, thread: '' });
+      const el = buildBubble({ ...m, thread: '', replies: 0 }); // no "N messages ›" inside the thread itself
       if (el) wrap.appendChild(el);
     }
     if (!wrap.childElementCount) { wrap.className = 'topics-empty'; wrap.textContent = 'Nothing in this topic.'; }
@@ -1249,11 +1259,11 @@ ui.topicsSearch.addEventListener('input', () => {
 const MAX_FILE = 25 * 1024 * 1024;
 const MAX_FILES = 10;
 let composerErrTimer = null;
-function composerError(msg) {
+function composerError(msg, sticky = false) { // sticky: stays until replaced
   ui.composerErr.textContent = msg;
   ui.composerErr.hidden = !msg;
   clearTimeout(composerErrTimer);
-  if (msg) composerErrTimer = setTimeout(() => composerError(''), 5000);
+  if (msg && !sticky) composerErrTimer = setTimeout(() => composerError(''), 5000);
 }
 
 const readBase64 = (file) => new Promise((resolve, reject) => {
@@ -1363,8 +1373,12 @@ function stopRecording(keep) {
   if (rec.mr.state !== 'inactive') rec.mr.stop();
 }
 
-function shareLocation() {
-  composerError('Finding where you are…');
+async function shareLocation() {
+  composerError('Finding where you are…', true);
+  // macOS: asked natively (the web view cannot ask). Elsewhere: the web view's geolocation.
+  try {
+    if (await ShareMyLocation(newClientId())) { composerError(''); return; }
+  } catch (e) { composerError(errText(e)); return; }
   navigator.geolocation.getCurrentPosition(async (pos) => {
     try {
       await SendLocation(pos.coords.latitude, pos.coords.longitude, newClientId());

@@ -11,16 +11,28 @@
 </p>
 
 <p align="center">
-  <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/saurabhkhante/instinct-desktop?label=download"></a>
-  <img alt="Platforms" src="https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-supported-6b4f3f">
-  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-6b4f3f"></a>
+  <a href="../../releases/latest"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-6b4f3f?style=for-the-badge"></a>
+  <a href="../../releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows-6b4f3f?style=for-the-badge"></a>
+  <a href="../../releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux-6b4f3f?style=for-the-badge"></a>
 </p>
+
+<p align="center">
+  <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/saurabhkhante/instinct-desktop?label=release"></a>
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-6b4f3f"></a>
+  <img alt="No telemetry" src="https://img.shields.io/badge/telemetry-none-6b4f3f">
+</p>
+
+<!-- Add a screenshot here: docs/screenshot.png -->
+
+**Install in a minute:** download above, open it, click **Connect**. It reuses the Instinct session
+already in your browser: no password, no new account. The builds aren't signed yet, so the first
+launch needs one extra click ([how](#first-launch-on-macos)).
 
 > **Unofficial.** Not made by, affiliated with, or endorsed by Instinct. It talks to the same private API
 > the official apps use, which can change at any time. Use it with your own account, at your own
 > risk, and in line with Instinct's terms.
 
-<!-- Add a screenshot here: docs/screenshot.png -->
+⭐ If this saves you picking up your phone, a star helps other Instinct users find it.
 
 ## Why this exists
 
@@ -41,13 +53,14 @@ against a real account. The full story, mistakes included, is in
 
 **The conversation, as on the phone**
 - Replies appear as they arrive, with a status line that says what Instinct is doing ("Searching",
-  "Working on it, 3 steps"). Click a step to see what it was asked to do.
+  "Working on it, 3 steps").
 - Read receipts, reactions (on a message or on one picture of several), and replies with quotes
   that jump to the original.
 - Threads drawn as a rail you can fold, and a drawer with every topic, its icon, and the files
   Instinct made for you.
-- Link previews with the page's image, map cards for places, prompts you answer with one click,
-  drafts you can edit before they go out, and cards for connecting a service.
+- Link previews with the page's image, map cards for places, and cards for connecting a service.
+  Prompts and editable drafts are supported when Instinct sends them as such (it often just asks in
+  plain text).
 - Edits and deletions show up in place. Messages waiting their turn are marked "Queued".
 
 **Sending**
@@ -56,14 +69,14 @@ against a real account. The full story, mistakes included, is in
 - A preview of the link you're typing before you send it.
 
 **On your desktop**
-- A normal window, or a small popup from the menu bar (macOS) or tray (Windows).
+- A normal window, or a small popup from the menu bar (macOS) or tray (Windows, lightly tested).
 - A global shortcut to show or hide it from anywhere: ⌃⌥I on macOS, Ctrl+Alt+I on Windows.
 - Notifications when a reply lands while the window is hidden. Light and dark themes.
 - Search across your topics and files.
 
 **Small and private**
-- A 7 to 16 MB download. No Electron, no analytics, no servers of ours. Your session stays in your
-  system keychain.
+- A 7 to 16 MB download. No Electron, no analytics, no servers of ours. The desktop app keeps your
+  session in your system keychain.
 
 ## Download
 
@@ -77,6 +90,15 @@ Get the latest build from the [**Releases**](../../releases/latest) page:
 
 Each release lists SHA-256 checksums in `SHA256SUMS.txt`.
 
+> **Trust, but verify.**
+> - Only Instinct's two session cookies are read from your browser, and they're only ever sent to
+>   `api.instinct.com`.
+> - The desktop app stores your session in the system keychain. No analytics, no server of ours.
+> - Every release is built by the public [Release workflow](../../actions) from this source, and
+>   `SHA256SUMS.txt` lets you check the file you downloaded.
+> - Why unsigned? Signing and notarising needs a paid Apple developer account, which this project
+>   doesn't have yet. If that bothers you (fair), [build it yourself](#build-it-yourself).
+
 ### First launch on macOS
 
 The app isn't signed by an Apple developer account, so the first time macOS says it can't check it:
@@ -86,11 +108,19 @@ The app isn't signed by an Apple developer account, so the first time macOS says
 3. Go to **System Settings → Privacy & Security**, scroll down, and click **Open Anyway** next to
    Instinct Desktop. Confirm with your password or Touch ID.
 
-You only do this once. (Prefer the terminal? `xattr -dr com.apple.quarantine "/Applications/Instinct Desktop.app"`.)
+You only do this once.
+
+<details><summary>Prefer the terminal?</summary>
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/Instinct Desktop.app"
+```
+</details>
 
 ### First launch on Windows
 
-SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**.
+SmartScreen may say "Windows protected your PC". Click **More info → Run anyway**. The Windows
+build has had far less real use than the Mac one; if something breaks, please open an issue.
 
 ## Use it
 
@@ -177,7 +207,14 @@ python3 -m venv .venv && .venv/bin/pip install -r cli/requirements.txt
 .venv/bin/python cli/instinct.py chat --raw   # also print the raw live stream
 ```
 
+Unlike the desktop app, the terminal client keeps your session in a plain file,
+`secrets/session.json`, readable only by your user (mode 600). Delete it to sign out.
+
 ## Build it yourself
+
+You don't need to build anything to use the app; the downloads above are ready to run.
+
+<details><summary>Build from source</summary>
 
 You need [Go](https://go.dev/dl/) 1.27+, [Node.js](https://nodejs.org) 20+, and the Wails CLI:
 
@@ -191,11 +228,14 @@ go test ./...          # the offline tests
 Linux also needs `libgtk-3-dev libwebkit2gtk-4.1-dev` and `wails build -tags webkit2_41`.
 More in [`desktop/README.md`](desktop/README.md).
 
+</details>
+
 ## Privacy
 
 - Only Instinct's two session cookies are read from your browser, and they're only sent to
   `api.instinct.com`.
-- Your session is stored in your system keychain. No analytics, no other servers.
+- The desktop app stores your session in your system keychain; the terminal client stores it in
+  `secrets/session.json` (mode 600). No analytics, no other servers.
 - **Never post your session cookie** in an issue or anywhere else: it's as good as your password.
 
 ## FAQ
@@ -223,3 +263,5 @@ Issues and pull requests are welcome, especially from Windows and Linux users. S
 ## License
 
 [MIT](LICENSE)
+
+⭐ Found it useful? A star helps other Instinct users find it.

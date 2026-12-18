@@ -38,6 +38,8 @@ export function SetLayout(arg1:string):Promise<string>;
 
 export function SetNotifications(arg1:boolean):Promise<void>;
 
+export function ShareMyLocation(arg1:string):Promise<boolean>;
+
 export function SignOut():Promise<void>;
 
 export function TopicMessages(arg1:string):Promise<Array<main.UIMessage>>;
