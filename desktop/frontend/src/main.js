@@ -106,10 +106,12 @@ const PIN_ICON = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 18s5.
 
 const onlyUrl = (text) => /^https?:\/\/\S+$/.test((text || '').trim());
 
+// Only real map links: Meet, Docs, Calendar and the rest also live on google.com.
 function mapQuery(u) {
   const host = u.hostname.replace(/^www\./, '');
-  if (!/(^|\.)google\.[a-z.]+$/.test(host) && host !== 'maps.apple.com' && host !== 'maps.app.goo.gl') return null;
-  if (host.startsWith('google.') && !u.pathname.startsWith('/maps')) return null;
+  const google = /^google\.[a-z.]+$/.test(host) && /^\/maps(\/|$)/.test(u.pathname);
+  const isMap = google || /^maps\.google\.[a-z.]+$/.test(host) || host === 'maps.apple.com' || host === 'maps.app.goo.gl';
+  if (!isMap) return null;
   return u.searchParams.get('query') || u.searchParams.get('q') || u.searchParams.get('destination') || u.searchParams.get('address') || '';
 }
 
@@ -139,7 +141,9 @@ function linkCard(link) {
     return a;
   }
   const tail = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '').replace(/[-_+]+/g, ' ');
-  t.textContent = link.title || (tail.length > 2 ? tail : host);
+  // A Meet path is only a room code, so name the card after what it opens.
+  const name = host === 'meet.google.com' ? 'Google Meet' : tail.length > 2 ? tail : host;
+  t.textContent = link.title || name;
   h.textContent = host;
   if (link.image) {
     a.className = 'linkcard tall';
