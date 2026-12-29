@@ -25,6 +25,12 @@ INSTINCT_LIVE=1 INSTINCT_COOKIE='<your session value>' go test -run LiveSmoke -v
 
 `TestLiveSend` sends one real message; only run it if you mean to.
 
+## Reviews
+
+Every PR goes through the checklist in `.claude/skills/review-pr/SKILL.md` (security read, CI, tests,
+trying the feature). Maintainers run it with Claude Code: `/review-pr <number>`. New behaviour needs a
+test. PRs touching the files in `.github/CODEOWNERS` need the maintainer's approval.
+
 ## Releases
 
 Push a tag like `v1.0.1`. The **Release** workflow builds macOS, Windows and Linux packages and attaches

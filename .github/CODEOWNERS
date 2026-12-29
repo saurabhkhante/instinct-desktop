@@ -5,6 +5,11 @@
 # CI, releases and this file
 /.github/                         @saurabhkhante
 
+# AI agent rules (incl. the PR review checklist)
+/.claude/                         @saurabhkhante
+/CLAUDE.md                        @saurabhkhante
+/AGENTS.md                        @saurabhkhante
+
 # Sign-in: reading browser cookies, keychain, saved session
 /desktop/browsers.go              @saurabhkhante
 /desktop/chromium_darwin.go       @saurabhkhante
