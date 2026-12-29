@@ -27,11 +27,17 @@ INSTINCT_LIVE=1 INSTINCT_COOKIE='<your session value>' go test -run LiveSmoke -v
 
 ## Reviews
 
+`main` is protected: every change, including the maintainer's, arrives through a pull request, and it
+merges only when all four CI jobs pass (`test` on macOS and Windows, `smoke` on Windows and Linux). A
+first-time contributor's CI waits until a maintainer has read the diff and approved the run.
+
 Every PR goes through the checklist in `.claude/skills/review-pr/SKILL.md` (security read, CI, tests,
 trying the feature). Maintainers run it with Claude Code: `/review-pr <number>`. New behaviour needs a
 test. PRs touching the files in `.github/CODEOWNERS` need the maintainer's approval.
 
 ## Releases
 
-Push a tag like `v1.0.1`. The **Release** workflow builds macOS, Windows and Linux packages and attaches
-them to a draft GitHub release. Review the draft, then publish it.
+Only the maintainer releases. Push a tag like `v1.0.1` on `main`. The **Release** workflow builds macOS,
+Windows and Linux packages and attaches them to a draft GitHub release. Before publishing the draft,
+download the macOS build, check it reports the new version and that `SHA256SUMS.txt` matches, then
+publish it with short notes.

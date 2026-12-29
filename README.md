@@ -130,6 +130,9 @@ build has had far less real use than the Mac one; if something breaks, please op
    browser's "Safe Storage" key; click **Allow**. That's how it reads your Instinct login.
 3. Chat. Next time, the app signs you back in by itself.
 
+Just signed in? Browsers take up to a minute to save a new sign-in, so Connect may show
+**Waiting for you to sign in…**. Leave it open: it connects by itself once the browser has saved it.
+
 Can't use a browser import (for example, Chrome on Windows)? Choose **Paste a session cookie instead** on
 the connect screen and follow the steps shown.
 
@@ -261,7 +264,8 @@ and passes its checks but hasn't had much real use yet; reports are welcome.
 
 ## Contributing
 
-Issues and pull requests are welcome, especially from Windows and Linux users. See
+Issues and pull requests are welcome, especially from Windows and Linux users. Every PR gets a
+security read and must pass the tests on macOS, Windows and Linux before it merges. See
 [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
