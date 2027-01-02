@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
@@ -172,7 +173,19 @@ func (a *App) Resume() (*Connected, error) {
 	if errors.Is(err, ErrAuth) {
 		a.store.clearSession()
 	}
-	return res, err
+	return res, resumeError(err)
+}
+
+// retryPrefix marks a Resume error that says nothing about the saved session
+// (no network, Instinct is down). The frontend strips it and tries again
+// instead of asking the user to sign in.
+const retryPrefix = "[retry] "
+
+func resumeError(err error) error {
+	if err == nil || errors.Is(err, ErrAuth) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return fmt.Errorf(retryPrefix+"%w", err)
 }
 
 // ConnectBrowser imports the Instinct session from a signed-in browser.

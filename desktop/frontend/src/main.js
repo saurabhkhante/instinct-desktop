@@ -864,6 +864,7 @@ function showBannerAction(label, fn) {
 // ---- gate -----------------------------------------------------------------------
 
 function showGate(message = '') {
+  clearTimeout(resumeTimer);
   ui.gate.hidden = false;
   ui.composer.hidden = true;
   ui.menuWrap.hidden = true;
@@ -989,19 +990,44 @@ async function waitForSignIn() {
   }
 }
 
-async function reconnect() {
-  closeMenu();
-  if (state.busy) return;
+// ---- resuming the saved session ---------------------------------------------------
+// Being offline doesn't mean being signed out. Stay in the chat and keep trying,
+// less often each time; only a session that is gone leads back to Connect.
+
+const RETRY_PREFIX = '[retry] '; // matches retryPrefix in app.go
+let resumeTimer = null;
+let resumeTries = 0;
+
+async function resume() {
+  clearTimeout(resumeTimer);
   state.busy = true;
   setConn('connecting');
   try {
-    onConnected(await Resume());
+    const res = await Resume();
+    resumeTries = 0;
+    onConnected(res);
   } catch (e) {
     const msg = errText(e);
-    if (msg !== 'context canceled') showGate(msg);
+    if (msg === 'context canceled' || !ui.gate.hidden) return; // replaced, or signed out meanwhile
+    if (msg.startsWith(RETRY_PREFIX)) resumeLater(msg.slice(RETRY_PREFIX.length));
+    else showGate(msg);
   } finally {
     state.busy = false;
   }
+}
+
+function resumeLater(reason) {
+  const secs = Math.min(60, 2 ** ++resumeTries);
+  showChat();
+  setConn('offline', `Retrying in ${secs}s — ${reason}`);
+  resumeTimer = setTimeout(resume, secs * 1000);
+}
+
+function reconnect() {
+  closeMenu();
+  if (state.busy) return;
+  resumeTries = 0;
+  resume();
 }
 
 async function signOut() {
@@ -1776,13 +1802,5 @@ EventsOn('menu:focus', () => { if (ui.gate.hidden) ui.input.focus(); else ui.con
   ui.gate.hidden = true;
   ui.log.hidden = false;
   state.source = b.source;
-  state.busy = true;
-  setConn('connecting');
-  try {
-    onConnected(await Resume());
-  } catch (e) {
-    showGate(errText(e));
-  } finally {
-    state.busy = false;
-  }
+  resume();
 })();

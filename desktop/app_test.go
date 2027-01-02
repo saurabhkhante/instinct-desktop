@@ -894,3 +894,35 @@ func TestImportHintWaitable(t *testing.T) {
 		t.Error("app-bound error: want not waitable")
 	}
 }
+
+// Only a session that is really gone may send the user back to Connect; being
+// offline, or Instinct being down, is worth another try.
+func TestResumeErrorRetryable(t *testing.T) {
+	f, srv := newFake(t)
+	attempt := func() error {
+		return resumeError(newConn(context.Background(), testAPI(t, srv, nil), &recorder{}).authenticate())
+	}
+
+	if err := attempt(); err != nil {
+		t.Fatalf("healthy server: %v", err)
+	}
+
+	f.mu.Lock()
+	f.expired = true
+	f.mu.Unlock()
+	if err := attempt(); !errors.Is(err, ErrAuth) || strings.HasPrefix(err.Error(), retryPrefix) {
+		t.Errorf("expired session: %v", err)
+	}
+
+	srv.Close()
+	if err := attempt(); err == nil || !strings.HasPrefix(err.Error(), retryPrefix+"can't reach Instinct") {
+		t.Errorf("no network: %v", err)
+	}
+
+	if err := resumeError(ErrBlocked); !errors.Is(err, ErrBlocked) || !strings.HasPrefix(err.Error(), retryPrefix) {
+		t.Errorf("blocked: %v", err)
+	}
+	if err := resumeError(context.Canceled); err != context.Canceled {
+		t.Errorf("superseded connect: %v", err)
+	}
+}
